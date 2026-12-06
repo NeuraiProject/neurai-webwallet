@@ -15,6 +15,7 @@ The current application version is **1.2.1**, defined in [package.json](package.
 - Configure a custom RPC server and inspect its reported chain, block height, headers, difficulty, verification progress and best block hash in Settings.
 - View recovery words in a PIN-protected dialog. Closing it requires a new PIN verification on the next opening.
 - DePIN chat on Legacy and ECDSA witness testnet wallets, subject to token eligibility and pool availability.
+- Silent payments (NIP-047) on testnet: receive with a reusable `tnsp1…` payment code on ECDSA witness wallets, and pay a code from any testnet wallet. See [Silent payments](#silent-payments).
 
 ## Networks and recovery
 
@@ -104,6 +105,15 @@ The instance is pinned in `src/privacy-pool/c7-testnet.json` and checked against
 
 TEST keys must not secure valuable funds. snarkjs 0.7.6 is GPL-3.0; it is loaded by the pool's proving worker. Its license is included in `public/snarkjs-GPL-3.0.txt`. Review redistribution obligations for the combined application before publishing it.
 
+## Silent payments
+
+Silent payments (NIP-047) let a wallet publish one payment code and still receive every payment at a new address that only it can find. They are active on testnet only; mainnet waits for the unified fork. The protocol comes from the [`@neuraiproject/neurai-silent-payments`](https://www.npmjs.com/package/@neuraiproject/neurai-silent-payments) package.
+
+- **Receiving.** Only **Testnet ECDSA witness** wallets have a code, as in the node's wallet. Their keys derive from the recovery words and passphrase at `m/352'`. The Receive page shows the code and its QR. The wallet finds payments by reading the node's index of candidate transactions, which needs a node started with `-silentpaymentindex`: `getsilentpaymentindexinfo`, then `getsilentpaymenttweaksrange` in pages of 1,000 blocks. Words made here start at the current block. Imported words read the whole index once, which is about 12 MB on the public testnet node; later openings read only new blocks.
+- **Balance, history and spending.** Coins received at the code count in the balance, and their movements appear in the activity and History. **Silent payments** on the Send page lists them. They are only spent when selected, never together with the wallet's other coins, and their change returns to the wallet's own code.
+- **Paying a code.** Every testnet wallet can pay a code written in the To field, in XNA. ECDSA witness wallets pay it directly. Legacy and PQ coins cannot be the inputs of a payment to a code, so those wallets pay in two transactions: first to their own ECDSA address (`m/84'/1'/0'/1/0`, same recovery words), then from there to the code. Both are signed and recorded in the browser before the first is broadcast. A payment left halfway can be finished from the home page. If its second transaction is refused for good, the coins stay at that ECDSA address, which the same words open as a Testnet ECDSA wallet.
+- **Local record.** Payments found (with their tweaks), how far the index was read and unfinished two-step payments are kept in local storage under `silent_payments:<network>`, encrypted with AES-GCM under a key derived from the code's scan key. Signing out removes the record.
+
 ## Validation
 
 ```sh
@@ -119,7 +129,7 @@ npm run test:watch
 npm run test:coverage
 ```
 
-The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, recovery PIN verification, Settings, pending transactions, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
+The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, silent payments, recovery PIN verification, Settings, pending transactions, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
 
 ### Optional regtest integration
 

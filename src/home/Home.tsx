@@ -1,4 +1,4 @@
-import { addAmounts, absAmount } from "../exactAmounts";
+import { addAmounts, absAmount, compareAmounts } from "../exactAmounts";
 import React from "react";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 
@@ -16,6 +16,10 @@ import {
 import { formatSummaryAmount } from "../formatSummaryAmount";
 import { getAssetBalanceIncludingMempool, getAssetBalanceFromMempool, isBaseAssetName, type MempoolAsset } from "../utils";
 import { ReceiveAddress, type ReceiveAddressHandle } from "../ReceiveAddress";
+import type { SilentPaymentAccount } from "../silent-payments/account";
+import { silentPaymentAddresses } from "../silent-payments/history";
+import { PendingSilentPayments } from "../silent-payments/PendingSilentPayments";
+import { useSilentPayments } from "../silent-payments/useSilentPayments";
 import { decimalSeparator, splitAmount } from "./splitAmount";
 import { subtitleFor } from "./assetSubtitle";
 import { useAssetMeta } from "./useAssetMeta";
@@ -43,6 +47,7 @@ export function Home({
   depinChatAddress,
   setRoute,
   receiveAddress,
+  silent = null,
 }: {
   wallet: Wallet;
   assets: unknown[];
@@ -53,15 +58,23 @@ export function Home({
   depinChatAddress?: string | null;
   setRoute: (route: Routes) => void;
   receiveAddress: string;
+  /** Silent payments of the wallet (testnet): coins received at its code, two-step payments to finish. */
+  silent?: SilentPaymentAccount | null;
 }) {
   const onTestnet = isTestnet(wallet);
   const price = useUSDPrice(wallet, onTestnet);
   const baseCurrency = wallet.baseCurrency ?? "XNA";
 
-  const pending = getAssetBalanceFromMempool(baseCurrency, mempool);
-  const total = addAmounts(balance, pending);
+  // Coins received at the code sit at addresses of their own, outside the wallet's balance.
+  const silentState = useSilentPayments(silent);
+  const silentBalance = silentState?.balance ?? "0";
+  const hasSilentBalance = compareAmounts(silentBalance, 0) > 0;
+  const silentAddresses = React.useMemo(() => silentPaymentAddresses(silentState?.payments), [silentState?.payments]);
 
-  const { activity, loading } = useWalletHistory(wallet, blockCount, baseCurrency);
+  const pending = getAssetBalanceFromMempool(baseCurrency, mempool);
+  const total = addAmounts(addAmounts(balance, pending), silentBalance);
+
+  const { activity, loading } = useWalletHistory(wallet, blockCount, baseCurrency, silentAddresses);
 
   const held = React.useMemo(() => {
     const all = getAssetBalanceIncludingMempool(wallet, assets as never, mempool) as Record<string, number | string>;
@@ -96,6 +109,8 @@ export function Home({
 
   return (
     <div className="flex flex-col gap-4">
+      {silent && <PendingSilentPayments account={silent} baseCurrency={baseCurrency} />}
+
       {/* Balance ------------------------------------------------------- */}
       <section className={`neurai-card grid gap-7 items-center ${longAddresses ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]" : "lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]"}`}>
         <div>
@@ -114,6 +129,11 @@ export function Home({
                 {(price * Number(total)).toLocaleString("en-US", { style: "currency", currency: "USD" })}
               </span>
 
+            </p>
+          )}
+          {hasSilentBalance && (
+            <p className="opacity-70 text-sm m-0">
+              Includes <span className="tabular-nums">{formatSummaryAmount(silentBalance)}</span> {baseCurrency} received with silent payments
             </p>
           )}
 

@@ -1,5 +1,5 @@
 import { formatSummaryAmount } from "./formatSummaryAmount";
-import {addAmounts, absAmount} from "./exactAmounts";
+import {addAmounts, absAmount, compareAmounts} from "./exactAmounts";
 import React from "react";
 
 import { Wallet } from "@neuraiproject/neurai-jswallet";
@@ -14,16 +14,21 @@ export function Balance({
   balance,
   mempool,
   wallet,
+  silentBalance = 0,
 }: {
   wallet: Wallet;
   balance: number | string;
   mempool: MempoolAsset[] | null;
+  /** XNA received at the wallet's silent payment code, at addresses outside its own. */
+  silentBalance?: number | string;
 }) {
   let pending = getAssetBalanceFromMempool(wallet.baseCurrency, mempool);
   const hasPending = pending !== 0;
+  const hasSilent = compareAmounts(silentBalance, 0) > 0;
   const onTestnet = isTestnet(wallet);
   const price = useUSDPrice(wallet, onTestnet);
-  const _balance = addAmounts(balance, pending);
+  const _balance = addAmounts(addAmounts(balance, pending), silentBalance);
+  const includes = [hasPending && "pending transactions", hasSilent && "silent payments"].filter(Boolean).join(" and ");
 
   const dollarValue = (price * Number(_balance)).toLocaleString("en-US", {
     style: "currency",
@@ -38,9 +43,9 @@ export function Balance({
   });
   return (
     <div>
-      {hasPending && (
+      {includes && (
         <div>
-          <small className="text-base-content/60">* includes pending transactions</small>
+          <small className="text-base-content/60">* includes {includes}</small>
         </div>
       )}
       <h1

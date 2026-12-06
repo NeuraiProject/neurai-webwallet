@@ -36,6 +36,10 @@ import { SendPanel } from "./Send";
 import { Sweep } from "./Sweep";
 import { PrivacyPanel } from "./PrivacyPool";
 import { forgetPrivacyWallet, notePrivacyBirth, PRIVACY_BIRTH_WINDOW_MS } from "./privacy-pool/privacyLocal";
+import { silentPaymentAddresses } from "./silent-payments/history";
+import { SilentPaymentCodeCard } from "./silent-payments/SilentPaymentCode";
+import { useSilentPaymentAccount } from "./silent-payments/useSilentPaymentAccount";
+import { useSilentPayments } from "./silent-payments/useSilentPayments";
 import { Asset } from "./Asset";
 import { Sign } from "./sign/Sign";
 import { Settings } from "./Settings";
@@ -97,6 +101,8 @@ function App() {
   const [pendingPersist, setPendingPersist] = React.useState<boolean>(true);
 
   const [wallet, setWallet] = React.useState<null | Wallet>(null);
+  // Words made here, set with their wallet: nothing paid their silent payment code before, so its search starts at the tip.
+  const [silentFromTip, setSilentFromTip] = React.useState(false);
   const [rpcError, setRpcError] = React.useState<string | null>(null);
   const [isRpcTimeout, setIsRpcTimeout] = React.useState(false);
   const [isSplashMinElapsed, setIsSplashMinElapsed] = React.useState(false);
@@ -116,6 +122,11 @@ function App() {
 
   const mempool = useMempool(dataWallet, blockCount);
   const assets = useAssets(dataWallet, blockCount);
+
+  // On `wallet`, not `dataWallet`: an RPC hiccup must not drop the account in the middle of a payment.
+  const silentAccount = useSilentPaymentAccount(wallet, blockCount, silentFromTip);
+  const silentState = useSilentPayments(silentAccount);
+  const silentAddresses = React.useMemo(() => silentPaymentAddresses(silentState?.payments), [silentState?.payments]);
 
   // Determine network: prefer the user's selection from the Login picker
   // (`wallet_network`), falling back to the legacy URL/derivation_type logic for
@@ -276,13 +287,15 @@ function App() {
       .then((w) => {
         if (!isTimedOut) {
           ensureWalletDefaults(w);
-          setWallet(w);
-          setRpcError(null);
-          setIsRpcTimeout(false);
           const made = newWordsRef.current;
           newWordsRef.current = null;
           // Only right after the words were made: words that waited longer could have received payments elsewhere.
-          if (made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS) {
+          const madeNow = !!made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
+          setSilentFromTip(madeNow);
+          setWallet(w);
+          setRpcError(null);
+          setIsRpcTimeout(false);
+          if (made && madeNow) {
             void notePrivacyBirth(made.network, (method, params) => w.rpc(method, params as any[]));
           }
         }
@@ -393,6 +406,7 @@ function App() {
               "Reset wallet? This will remove the wallet data stored in this browser for the current network. You will need your mnemonic to restore it."
             );
             if (!ok) return;
+            silentAccount?.dispose();
             clearStoredWalletSecrets(network);
             setWallet(null);
             setMnemonic("");
@@ -442,6 +456,7 @@ function App() {
               "Reset wallet? This will remove the wallet data stored in this browser for the current network. You will need your mnemonic to restore it."
             );
             if (!ok) return;
+            silentAccount?.dispose();
             clearStoredWalletSecrets(network);
             setWallet(null);
             setMnemonic("");
@@ -509,6 +524,8 @@ function App() {
 
   const signOut = () => {
     if (confirm("Are you sure you want to sign out?")) {
+      // Stopped first: a write it has in flight would bring back the record being dropped.
+      silentAccount?.dispose();
       clearStoredWalletSecrets(network);
       setWallet(null);
       setMnemonic("");
@@ -568,7 +585,7 @@ function App() {
 	        </div>
 	      )}
       <Navigator
-        balance={navLocked ? <></> : <Balance balance={balance} mempool={mempool} wallet={wallet} />}
+        balance={navLocked ? <></> : <Balance balance={balance} mempool={mempool} wallet={wallet} silentBalance={silentState?.balance} />}
         currentRoute={currentRoute}
         setRoute={setCurrentRoute}
         wallet={wallet}
@@ -591,10 +608,16 @@ function App() {
             depinChatAddress={depinChatIdentity?.address ?? null}
             setRoute={setCurrentRoute}
             receiveAddress={receiveAddress}
+            silent={silentAccount}
           />
           <PrivacyPanel active={currentRoute === Routes.PRIVACY} wallet={wallet} mnemonic={mnemonic} passphrase={passphrase} />
           {currentRoute === Routes.RECEIVE && (
-            <ReceiveAddress receiveAddress={receiveAddress} wallet={wallet} />
+            <div className="flex flex-col gap-4">
+              <ReceiveAddress receiveAddress={receiveAddress} wallet={wallet} />
+              {silentAccount && silentState?.canReceive && (
+                <SilentPaymentCodeCard account={silentAccount} baseCurrency={wallet.baseCurrency} />
+              )}
+            </div>
           )}
 
           <SendPanel
@@ -603,6 +626,7 @@ function App() {
             balance={balance}
             mempool={mempool}
             wallet={wallet}
+            silent={silentAccount}
           />
 
           {currentRoute === Routes.ASSET && <Asset wallet={wallet} />}
@@ -610,7 +634,7 @@ function App() {
           {currentRoute === Routes.SWEEP && <Sweep wallet={wallet} />}
 
           {currentRoute === Routes.HISTORY && (
-            <History wallet={wallet} blockCount={blockCount} />
+            <History wallet={wallet} blockCount={blockCount} silentAddresses={silentAddresses} />
           )}
 
           {currentRoute === Routes.SIGN && (

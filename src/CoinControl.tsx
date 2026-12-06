@@ -4,18 +4,22 @@ import { selectedTotal, utxoId } from "./coinControlWallet";
 import { satoshisToDecimal, toRawInteger } from "./exactAmounts";
 import { formatNumberWith8Decimals as format } from "./formatNumberWith8Decimals";
 
-export function CoinControl({ utxos, selected, asset, baseCurrency, loading, error, disabled, onToggle, onSelectAll, onClear, onRefresh }: {
+export function CoinControl({ utxos, selected, asset, baseCurrency, loading, error, disabled, onToggle, onSelectAll, onClear, onRefresh,
+  id = "coin-control-panel", title = "Coin Control", hint }: {
   utxos: CoinUtxo[]; selected: Set<string>; asset: string; baseCurrency: string;
   loading: boolean; error: string | null; disabled: boolean;
   onToggle: (id: string) => void; onSelectAll: () => void; onClear: () => void; onRefresh: () => void;
+  /** The same panel lists the coins received with silent payments, under its own title and text. */
+  id?: string; title?: string; hint?: string;
 }) {
   const picked = utxos.filter(u => selected.has(utxoId(u)));
-  return <section id="coin-control-panel" className="neurai-card min-w-0 flex flex-col gap-4" aria-labelledby="coin-control-title">
+  const titleId = `${id}-title`;
+  return <section id={id} className="neurai-card min-w-0 flex flex-col gap-4" aria-labelledby={titleId}>
     <div className="flex items-center justify-between gap-3">
-      <h5 id="coin-control-title" className="neurai-card__title">Coin Control</h5>
+      <h5 id={titleId} className="neurai-card__title">{title}</h5>
       <button type="button" className="neurai-btn--secondary" disabled={disabled || loading} onClick={onRefresh}>Refresh</button>
     </div>
-    <p className="neurai-hint m-0">Choose the UTXOs to spend. Only selected outputs will be used.{asset !== baseCurrency && ` Select ${baseCurrency} outputs too, to pay the network fee.`}</p>
+    <p className="neurai-hint m-0">{hint ?? <>Choose the UTXOs to spend. Only selected outputs will be used.{asset !== baseCurrency && ` Select ${baseCurrency} outputs too, to pay the network fee.`}</>}</p>
     <div className="rounded-xl border border-base-300 bg-base-200 p-4" role="status" aria-live="polite">
       <div className="text-xs opacity-60 mb-1">{picked.length} UTXO{picked.length === 1 ? "" : "s"} selected · before fees</div>
       <div className="font-semibold tabular-nums break-all">{format(selectedTotal(picked, asset))} {asset}</div>

@@ -3,6 +3,7 @@ import React from "react";
 import { getHistory } from "@neuraiproject/neurai-history-list";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 
+import { historyWithSilentPayments } from "../silent-payments/history";
 import type { BalancePoint } from "./BalanceChart";
 
 type RawDelta = {
@@ -39,16 +40,23 @@ export interface WalletHistory {
  * about what happened. This adds only the running balance the chart needs.
  *
  * @param baseCurrency - Network currency name, the asset the chart follows
+ * @param silentAddresses - Addresses that received silent payments, outside the wallet's own
  */
-export function useWalletHistory(wallet: Wallet, blockCount: number, baseCurrency: string): WalletHistory {
+export function useWalletHistory(
+  wallet: Wallet,
+  blockCount: number,
+  baseCurrency: string,
+  silentAddresses: readonly string[] = [],
+): WalletHistory {
   const [raw, setRaw] = React.useState<RawDelta[] | null>(null);
+  // A new array on every change of the payments: the effect follows the addresses themselves.
+  const silentKey = silentAddresses.join(",");
 
   React.useEffect(() => {
     let cancelled = false;
-    wallet
-      .getHistory()
+    historyWithSilentPayments<RawDelta>(wallet, silentKey ? silentKey.split(",") : [])
       .then((h) => {
-        if (!cancelled) setRaw((h ?? []) as unknown as RawDelta[]);
+        if (!cancelled) setRaw(h);
       })
       .catch(() => {
         // The home page degrades to no chart and no activity rather than to an
@@ -58,7 +66,7 @@ export function useWalletHistory(wallet: Wallet, blockCount: number, baseCurrenc
     return () => {
       cancelled = true;
     };
-  }, [wallet, blockCount]);
+  }, [wallet, blockCount, silentKey]);
 
   return React.useMemo<WalletHistory>(() => {
     if (raw === null) return { activity: [], balanceSeries: [], loading: true };

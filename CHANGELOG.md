@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added: silent payments (NIP-047, testnet)
+
+- **Receive with a code.** Testnet ECDSA wallets show their `tnsp1…` payment code on the Receive page, with a QR. Each payment to the code arrives at a new address that only this wallet can find. The wallet finds them by reading the node's index of candidate transactions (`getsilentpaymentindexinfo`, `getsilentpaymenttweaksrange`). Words made here start at the current block. Imported words read the whole index once (88 pages, about 12 MB, on the public testnet node); after that, only new blocks are read.
+- **Balance and history.** Coins received at the code count towards the balance, which says it includes silent payments. Their movements appear in the home page activity and on the History page.
+- **Spend them apart.** **Silent payments** on the Send page lists these coins, like Coin Control does. Only the selected coins are spent, they are never mixed with the wallet's other coins, and the change returns to the wallet's own code.
+- **Pay a code.** The To field accepts a payment code; only XNA can be sent to one. ECDSA wallets pay it directly. Legacy and PQ wallets pay in two transactions, through their own ECDSA address (`m/84'/1'/0'/1/0`, same words). Both transactions are signed and saved in the browser before anything is sent. If the second one does not go through, the home page offers to finish the payment. If the node refuses it for good, the wallet says which address holds the coins.
+- **Local record.** The wallet keeps what it found in the browser: the payments with their tweaks, how far the index was read, and any unfinished two-step payment. The record is encrypted with a key derived from the recovery words, and it is removed on sign-out.
+- Silent payments stay off on mainnet until the unified fork activates them.
+
+Requires `@neuraiproject/neurai-silent-payments` 0.1.1, and a node started with `-silentpaymentindex` to receive.
+
+### Changed: asset name limits follow the network
+
+- The create-asset form shows the node's name limits for each kind of asset and each network. It used to say 3–30 characters for every kind. On testnet, where DePIN assets are active, names can be longer: 120 characters for roots and subs (`PARENT/NAME` counts in full), 119 after the `&` for DePIN assets, and 120 after the `#` or `$` for qualifiers and restricted assets. On mainnet the old limit of 30 characters stays (29 after the `&`).
+
 ### Changed: DePIN chat speaks RPC 6
 
 - **Requires the updated node.** The chat uses `@neuraiproject/neurai-depin-msg` 5, which speaks DePIN RPC 6 only: every request is signed over the pool's verified context (genesis, pool key, root, instance and membership revision). A node on an earlier protocol rejects every chat call. The testnet node already runs RPC 6.

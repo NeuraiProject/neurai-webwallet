@@ -17,12 +17,19 @@ import { betterAlert, betterConfirm, betterToast } from "./betterDialog";
 import { isTestnetChain } from "./buildTarget";
 import { formatNumberWith8Decimals } from "./formatNumberWith8Decimals";
 import { isWalletNetwork } from "./networkOptions";
+import type { SilentPaymentAccount } from "./silent-payments/account";
+import { BRIDGE_NETWORK, looksLikeSilentPaymentCode } from "./silent-payments/network";
+import { sendSilentPayment } from "./silent-payments/sendFlow";
+import { useSilentPayments } from "./silent-payments/useSilentPayments";
 import { invalidAddressMessage } from "./utils/addressFormat";
 import { getAssetType } from "./utils/assetUtils";
 
 type ValidateAddressResponse = {
   isvalid: boolean;
 };
+
+/** Coins a send picks by hand: the wallet's own (Coin Control), or those received at its silent payment code. */
+type CoinSource = "wallet" | "silent";
 
 type CreateTransactionResult = {
   debug: {
@@ -41,12 +48,15 @@ export function Send({
   mempool,
   wallet,
   active = true,
+  silent = null,
 }: {
   active?: boolean;
   assets: IAsset[];
   balance: number | string;
   mempool: MempoolAsset[] | null;
   wallet: Wallet;
+  /** Silent payments of the wallet (testnet): its coins received at its code, and two-step payments to codes. */
+  silent?: SilentPaymentAccount | null;
 }) {
   const defaultValueAssets = "-";
   const [to, setTo] = React.useState("");
@@ -54,7 +64,15 @@ export function Send({
   const [asset, setAsset] = React.useState(defaultValueAssets);
   const [showQRCode, setShowQRCode] = React.useState(false);
   const [isBusy, setIsBusy] = React.useState(false);
-  const [coinControl, setCoinControl] = React.useState(false);
+  const [coinSource, setCoinSource] = React.useState<CoinSource | null>(null);
+  const coinControl = coinSource === "wallet";
+  const silentSource = coinSource === "silent";
+  const silentState = useSilentPayments(silent);
+  const silentCoins = React.useMemo(() => silentState?.coins ?? [], [silentState?.coins]);
+  const [silentLoading, setSilentLoading] = React.useState(false);
+  const [silentError, setSilentError] = React.useState<string | null>(null);
+  // Coins received at the code are only spent when picked, apart from the rest of the wallet.
+  const showSilentToggle = !!silentState?.canReceive && (silentCoins.length > 0 || silentSource);
   const [utxos, setUtxos] = React.useState<CoinUtxo[]>([]);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [loadingUtxos, setLoadingUtxos] = React.useState(false);
@@ -72,11 +90,16 @@ export function Send({
 
   const hasSelectedAsset =
     typeof asset === "string" && asset.trim().length > 0 && asset !== defaultValueAssets;
-  const selectedUtxos = utxos.filter(u => selected.has(utxoId(u)));
-  const fundingAsset = hasSelectedAsset ? asset : walletBaseCurrency;
+  // The coins the open panel lists: the wallet's (Coin Control) or those received at its code.
+  const pickable = silentSource ? silentCoins : utxos;
+  const sourceLoading = silentSource ? silentLoading : loadingUtxos;
+  const sourceError = silentSource ? silentError : utxoError;
+  const selectedUtxos = pickable.filter(u => selected.has(utxoId(u)));
+  const fundingAsset = !silentSource && hasSelectedAsset ? asset : walletBaseCurrency;
   const selectedAmount = selectedTotal(selectedUtxos, fundingAsset);
   const isSendButtenDisabled = isBusy || !hasSelectedAsset ||
-    (coinControl && (loadingUtxos || !!utxoError || !selectedUtxos.length || selectedAmount === "0"));
+    (coinSource !== null && (sourceLoading || !!sourceError || !selectedUtxos.length || selectedAmount === "0"));
+  const toCode = looksLikeSilentPaymentCode(to);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -94,9 +117,29 @@ export function Send({
     return () => { cancelled = true; };
   }, [wallet, fundingAsset, walletBaseCurrency, coinControl, refreshUtxos]);
 
+  // The account keeps the coins up to date on every block; read them again when the panel opens or refreshes.
   React.useEffect(() => {
-    if (coinControl && isMaxIntent) setAmount(selectedAmount);
-  }, [coinControl, selectedAmount, isMaxIntent]);
+    let cancelled = false;
+    setSilentError(null);
+    if (!silentSource || !silent) return;
+    setSilentLoading(true);
+    silent.refreshCoins().catch(error => {
+      if (!cancelled) setSilentError(error instanceof Error ? error.message : "Unable to load the coins. Try refreshing.");
+    }).finally(() => { if (!cancelled) setSilentLoading(false); });
+    return () => { cancelled = true; };
+  }, [silent, silentSource, refreshUtxos]);
+
+  React.useEffect(() => {
+    if (coinSource && isMaxIntent) setAmount(selectedAmount);
+  }, [coinSource, selectedAmount, isMaxIntent]);
+
+  function toggleCoinSource(source: CoinSource) {
+    setCoinSource(current => (current === source ? null : source));
+    setSelected(new Set());
+    setIsMaxIntent(false);
+    // Coins received at the code are XNA only.
+    if (source === "silent" || !hasSelectedAsset) setAsset(baseCurrencyLabel);
+  }
 
   function onResult(value: string | null) {
     setTo(value ?? "");
@@ -120,15 +163,17 @@ export function Send({
       return;
     }
 
-    const clearForm = () => {
+    // `success` false: the payment left but is not complete (a two-step payment the home page finishes).
+    const clearForm = (success = true) => {
       setTo("");
       setAmount("");
-      setAsset(defaultValueAssets);
+      // The coins received at the code only pay XNA, and the asset list is locked while they are picked.
+      setAsset(silentSource ? baseCurrencyLabel : defaultValueAssets);
       setIsMaxIntent(false);
       setSelected(new Set());
       setRefreshUtxos(n => n + 1);
       triggerEvent(Events.INFO__TRANSFER_IN_PROCESS);
-      betterToast("✓ Success");
+      if (success) betterToast("✓ Success");
     };
 
     if (!hasSelectedAsset) {
@@ -145,6 +190,11 @@ export function Send({
       return;
     }
 
+    if (toCode && assetToSend !== walletBaseCurrency) {
+      betterAlert("Error", `Only ${baseCurrencyLabel} can be sent to a silent payment code, not assets.`);
+      return;
+    }
+
     setIsBusy(true);
 
     // When the user pressed "Max" on the base currency, delegate the drain
@@ -154,9 +204,24 @@ export function Send({
     // returns the actual amount + fee in `debug` for the confirm dialog.
     const useSendMax = isMaxIntent && assetToSend === walletBaseCurrency;
     try {
-      const validation = await wallet.rpc("validateaddress", [to]) as ValidateAddressResponse;
-      if (!validation.isvalid) {
-        betterAlert("Error", invalidAddressMessage(to));
+      // A code is checked when the payment is built: the node does not know it as an address.
+      if (!toCode) {
+        const validation = await wallet.rpc("validateaddress", [to]) as ValidateAddressResponse;
+        if (!validation.isvalid) {
+          betterAlert("Error", invalidAddressMessage(to));
+          return;
+        }
+      }
+      if (toCode || silentSource) {
+        await sendSilentPayment({
+          wallet,
+          account: silent,
+          to: to.trim(),
+          amount: useSendMax ? null : amount,
+          selected: coinSource ? selectedUtxos : undefined,
+          fromSilentCoins: silentSource,
+          clearForm,
+        });
         return;
       }
       await send({
@@ -190,10 +255,10 @@ export function Send({
   // happens at send time, when we already have the destination address.
   function maxButtonEventHandler(event: React.MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
-    if (!hasSelectedAsset || isBusy || (coinControl && (loadingUtxos || !!utxoError))) return;
+    if (!hasSelectedAsset || isBusy || (coinSource && (sourceLoading || !!sourceError))) return;
 
     const isBase = isBaseAssetName(asset, baseCurrencyLabel);
-    const newAmount = coinControl ? selectedAmount : isBase ? balance : allAssets[asset];
+    const newAmount = coinSource ? selectedAmount : isBase ? balance : allAssets[asset];
     setAmount(formatAmountForInput(newAmount));
     setIsMaxIntent(true);
   }
@@ -208,14 +273,25 @@ export function Send({
       </a>
     );
   }
+  // A code is paid directly from ECDSA coins; Legacy and PQ coins pass through an ECDSA address first.
+  const codeHint = !silent
+    ? "This is a silent payment code: silent payments are not active on this network yet."
+    : wallet.network === BRIDGE_NETWORK || silentSource
+      ? `Silent payment code: the payment arrives at a new address that only the recipient can find. Only ${baseCurrencyLabel} can be sent to a code.`
+      : `Silent payment code: this wallet pays it in two transactions, through your own ECDSA address (same recovery words). Only ${baseCurrencyLabel} can be sent to a code.`;
   return (
-    <div className={coinControl ? "grid grid-cols-1 lg:grid-cols-2 gap-5 items-start" : ""}>
-      {coinControl && <CoinControl
-        utxos={utxos} selected={selected} asset={fundingAsset} baseCurrency={walletBaseCurrency}
-        loading={loadingUtxos} error={utxoError} disabled={isBusy}
+    <div className={coinSource ? "grid grid-cols-1 lg:grid-cols-2 gap-5 items-start" : ""}>
+      {coinSource && <CoinControl
+        {...(silentSource ? {
+          id: "silent-coins-panel",
+          title: "Silent payments",
+          hint: "Coins received at your silent payment code. Only the selected ones are spent, never mixed with the rest of the wallet, and any change returns to your code.",
+        } : {})}
+        utxos={pickable} selected={selected} asset={fundingAsset} baseCurrency={walletBaseCurrency}
+        loading={sourceLoading} error={sourceError} disabled={isBusy}
         onRefresh={() => setRefreshUtxos(n => n + 1)}
         onClear={() => setSelected(new Set())}
-        onSelectAll={() => setSelected(new Set(utxos.map(utxoId)))}
+        onSelectAll={() => setSelected(new Set(pickable.map(utxoId)))}
         onToggle={id => setSelected(current => {
           const next = new Set(current);
           if (next.has(id)) next.delete(id); else next.add(id);
@@ -225,19 +301,22 @@ export function Send({
     <div className="neurai-card neurai-stack min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
       <h5 className="neurai-card__title">Send / transfer / pay</h5>
+      <div className="flex flex-wrap gap-2">
+      {showSilentToggle && <button type="button"
+        className={silentSource ? "neurai-btn--secondary border-primary" : "neurai-btn--secondary"}
+        disabled={isBusy} aria-pressed={silentSource}
+        aria-expanded={silentSource} aria-controls="silent-coins-panel"
+        onClick={() => toggleCoinSource("silent")}>Silent payments</button>}
       <button type="button"
         className={coinControl ? "neurai-btn--secondary border-primary" : "neurai-btn--secondary"}
         disabled={isBusy} aria-pressed={coinControl}
         aria-expanded={coinControl} aria-controls="coin-control-panel"
-        onClick={() => {
-          setCoinControl(open => !open);
-          setSelected(new Set());
-          setIsMaxIntent(false);
-          if (!hasSelectedAsset) setAsset(baseCurrencyLabel);
-        }}>Coin Control</button>
+        onClick={() => toggleCoinSource("wallet")}>Coin Control</button>
       </div>
-      {coinControl && <p className="neurai-hint m-0" role="status">
-        Selected: {formatNumberWith8Decimals(selectedAmount)} {fundingAsset} · before fees. Max uses this selection.
+      </div>
+      {coinSource && <p className="neurai-hint m-0" role="status">
+        Selected: {formatNumberWith8Decimals(selectedAmount)} {fundingAsset}
+        {silentSource ? " received with silent payments" : ""} · before fees. Max uses this selection.
       </p>}
       {qr}
       {showQRCode === false && (
@@ -257,6 +336,7 @@ export function Send({
           <select
             id="send-asset"
             className="neurai-select"
+            disabled={silentSource}
             onChange={(event) => { setAsset(event.target.value || defaultValueAssets); setSelected(new Set()); setIsMaxIntent(false); }}
             value={asset}
           >
@@ -291,7 +371,9 @@ export function Send({
             onChange={(event) => setTo(event.target.value)}
             value={to}
             type="text"
+            aria-describedby={toCode ? "send-to-code-hint" : undefined}
           />
+          {toCode && <p id="send-to-code-hint" className="neurai-hint mt-1 mb-0">{codeHint}</p>}
         </div>
 
         <button

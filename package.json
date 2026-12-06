@@ -55,6 +55,7 @@
     "@neuraiproject/neurai-message": "^0.11.0",
     "@neuraiproject/neurai-privacy": "^0.5.0",
     "@neuraiproject/neurai-sign-transaction": "^3.6.1",
+    "@neuraiproject/neurai-silent-payments": "^0.1.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@yudiel/react-qr-scanner": "^2.5.1",

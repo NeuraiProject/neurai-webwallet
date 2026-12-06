@@ -3,6 +3,7 @@ import React from "react";
 import { getHistory } from "@neuraiproject/neurai-history-list";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { AssetName } from "../AssetName";
+import { historyWithSilentPayments } from "../silent-payments/history";
 import { useTransaction } from "../useTransaction";
 import networkInfo from "../networkInfo";
 
@@ -68,17 +69,20 @@ type ParsedOutput = {
 interface IProps {
   blockCount: number | null;
   wallet: Wallet;
+  /** Addresses that received silent payments: not among the wallet's own, so asked for apart. */
+  silentAddresses?: readonly string[];
 }
 
 const PAGE_SIZE = 10;
 
-export function History({ blockCount, wallet }: IProps) {
+export function History({ blockCount, wallet, silentAddresses = [] }: IProps) {
   const [history, setHistory] = React.useState<RawHistoryItem[]>([]);
   const [page, setPage] = React.useState(0);
+  const silentKey = silentAddresses.join(",");
 
   React.useEffect(() => {
-    wallet.getHistory().then(setHistory);
-  }, [blockCount, wallet]);
+    historyWithSilentPayments<RawHistoryItem>(wallet, silentKey ? silentKey.split(",") : []).then(setHistory);
+  }, [blockCount, wallet, silentKey]);
 
   const items = React.useMemo<HistoryListItem[]>(() => {
     const normalized = history.map((h) => ({

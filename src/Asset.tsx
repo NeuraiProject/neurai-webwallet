@@ -4,6 +4,7 @@ import React from "react";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { betterAlert, betterToast } from "./betterDialog";
 import { AssetTxConfirm } from "./AssetTxConfirm";
+import { assetNameHint } from "./utils/assetUtils";
 
 type Mode =
   | "root"
@@ -700,7 +701,7 @@ export function Asset({ wallet }: { wallet: Wallet }) {
                                   ? "Restricted name ($ prefix added if missing)"
                                   : "Asset name"
                           }
-                          hint="3–30 uppercase letters, numbers, _ or ."
+                          hint={assetNameHint(m, wallet.network)}
                         >
                           <input
                             type="text"

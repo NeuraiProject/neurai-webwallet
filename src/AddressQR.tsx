@@ -3,7 +3,7 @@ import qrcode from 'qrcode-generator';
 import { IconNeurai } from './icons/IconNeurai';
 
 /** Encode locally, with high error correction and a four-module quiet zone. */
-export function AddressQR({address}: {address: string}) {
+export function AddressQR({address, label = 'Receive address QR'}: {address: string; label?: string}) {
   const qr = React.useMemo(() => {
     const code = qrcode(0, 'H');
     code.addData(address, 'Byte');
@@ -20,7 +20,7 @@ export function AddressQR({address}: {address: string}) {
     if (finders.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7)) continue;
     if (qr.isDark(y, x)) dots.push(<circle key={`${x}:${y}`} cx={x + margin + 0.5} cy={y + margin + 0.5} r={0.48} fill="#000" />);
   }
-  return <svg role="img" aria-label="Receive address QR" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${size + margin * 2} ${size + margin * 2}`} className="block w-full h-auto bg-white rounded-xl" shapeRendering="geometricPrecision">
+  return <svg role="img" aria-label={label} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${size + margin * 2} ${size + margin * 2}`} className="block w-full h-auto bg-white rounded-xl" shapeRendering="geometricPrecision">
     <rect width="100%" height="100%" fill="#fff" />
     {dots}
     {finders.map(([x, y]) => <g key={`${x}:${y}`} transform={`translate(${x + margin} ${y + margin})`}>
