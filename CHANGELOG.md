@@ -30,6 +30,12 @@ Requires `@neuraiproject/neurai-silent-payments` 0.1.1, and a node started with 
 - `@neuraiproject/neurai-jswallet` 0.19.0, `neurai-assets` 1.8.5, `neurai-create-transaction` 0.10.1 and `neurai-sign-transaction` 3.6.1 (with `neurai-rpc` 0.10.0 and `neurai-scripts` 0.13.0). Additive releases: fees for script work (`feeWork`) and `testMempoolAccept`. No wallet code changes.
 - `@neuraiproject/neurai-privacy` is declared as ^0.5.0. The C7 view-tag worker needs `neurai-privacy/view-tag-worker`, which 0.4.x does not export.
 
+### Security: dependency advisories
+
+- **`dompurify` 3.5.1.** It sanitizes the Markdown of bot messages in the chat. Versions before 3.5.0 have a `SAFE_FOR_TEMPLATES` bypass (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q). The wallet does not use that option, but it now runs on the fixed release.
+- **Build and test tools.** Jest 30.5.2 and ts-jest 29.4.15. New floors in `resolutions` (Yarn) and `overrides` (npm): `ws` ^8.23.1, `cross-spawn` ^7.1.1, `glob` ^14.0.6, `test-exclude` ^8.0.0 with `minimatch` ^11.0.10, and `brace-expansion` ^1.1.21 / ^2.1.7. The two path-scoped `brace-expansion` resolutions are removed: under `glob` 14 they would have forced `brace-expansion` 1.x/2.x onto `minimatch` 11, which needs 5.x.
+- `npm audit` and an audit of `yarn.lock` against the npm advisory database both report 0 vulnerabilities.
+
 ### Changed: C7 is the only privacy pool
 
 - **The Privacy page opens the C7 XNA pool, with no pool selector.** Its instance is `C7TEST1106A#POOL`, born on the testnet restarted on 2026-11-05 (`src/privacy-pool/c7-testnet.json`).
