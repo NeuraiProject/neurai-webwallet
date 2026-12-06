@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-06
+
+### Added: release builds on GitHub
+
+- **A new version publishes itself.** When `version` in `package.json` changes on `master`, GitHub Actions checks, tests and builds the wallet. It then tags the commit with the version and publishes a release with one zip per target (all networks, mainnet, testnet) and their SHA-256 sums. A version that already has a tag is skipped.
 
 ### Added: silent payments (NIP-047, testnet)
 

@@ -80,6 +80,17 @@ These target-specific scripts set `WALLET_BUILD` at build time. Their environmen
 
 Production output is written to `dist/`. Serve its contents from a static web server over HTTPS. The build target is compiled into the JavaScript; changing it requires rebuilding. The `prestart` and `prebuild` scripts update `src/buildDate.ts`.
 
+### Releases
+
+Changing `version` in `package.json` on `master` publishes a GitHub release (`.github/workflows/release.yml`). For example, run `npm version patch --no-git-tag-version`, commit and merge. The workflow:
+
+1. Skips the version if it already has a tag. Other edits to `package.json` therefore publish nothing.
+2. Installs with `yarn install --frozen-lockfile`, then runs the typecheck and the tests.
+3. Builds the three targets and zips each one: `neurai-webwallet-<version>-all.zip`, `-mainnet.zip` and `-testnet.zip`, plus `SHA256SUMS.txt`.
+4. Creates the tag `<version>` (no `v`, like the existing tags) on the built commit, and a release with those files. A version with a suffix, such as `1.4.0-beta1`, is a pre-release.
+
+The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unreleased` when there is none. The run can also be started from **Actions → Release → Run workflow** on `master`. The zips do not include the Privacy Pool proving files, which are installed separately as described in [Privacy Pool](#privacy-pool).
+
 ## RPC connection
 
 Default endpoints configured by the application:
