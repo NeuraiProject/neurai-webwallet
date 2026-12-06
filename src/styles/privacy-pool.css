@@ -1,0 +1,19 @@
+/* Privacy Pool: only what the shared neurai-* primitives do not cover. */
+.privacy-operation { display: flex; align-items: center; gap: .75rem; position: relative; overflow: hidden; }
+.privacy-operation__dot { width: .6rem; height: .6rem; flex: none; border-radius: 9999px; background: color-mix(in srgb, var(--color-base-content) 35%, transparent); }
+.privacy-operation.is-done .privacy-operation__dot { background: var(--color-success); }
+.privacy-operation.is-error { border-color: color-mix(in srgb, var(--color-error) 45%, transparent); }
+.privacy-operation.is-error .privacy-operation__dot { background: var(--color-error); }
+.privacy-operation__indicator { width: 1.3rem; height: 1.3rem; flex: none; border: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent); border-top-color: var(--color-primary); border-radius: 9999px; animation: privacy-spin 1s linear infinite; }
+.privacy-operation__track { position: absolute; bottom: 0; left: 0; height: 3px; width: 100%; background: color-mix(in srgb, var(--color-primary) 12%, transparent); }
+.privacy-operation__track span { display: block; width: 25%; height: 100%; background: var(--color-primary); animation: privacy-travel 2s ease-in-out infinite; }
+/* Keep long-running work visible even when the action card extends below a phone viewport. */
+.privacy-operation.is-running { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); width: calc(100% - 2rem); max-width: 72rem; z-index: 50; background: var(--color-base-100); }
+.privacy-pool:has(.privacy-operation.is-running) { padding-bottom: 7rem; }
+@keyframes privacy-spin { to { transform: rotate(360deg); } }
+@keyframes privacy-travel { 0% { transform: translateX(-100%); } 100% { transform: translateX(500%); } }
+@media (max-width: 640px) {
+  .privacy-operation.is-running { flex-wrap: wrap; }
+  .privacy-operation time { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { .privacy-operation__indicator, .privacy-operation__track span { animation: none !important; } }

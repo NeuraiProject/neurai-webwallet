@@ -1,50 +1,57 @@
+import { absAmount, toRawInteger } from "./exactAmounts";
 import React from "react";
 import { getHistory, IDelta } from "@neuraiproject/neurai-history-list";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { AssetLink } from "./AssetLink";
 import { AssetName } from "./AssetName";
 import { formatNumberWith8Decimals } from "./formatNumberWith8Decimals";
+
 export interface IMempoolProps {
   mempool: IDelta[];
   wallet: Wallet;
 }
 
 export function Mempool({ mempool, wallet }: IMempoolProps) {
-  const history = getHistory(mempool);
+  const history = getHistory(mempool, wallet.baseCurrency);
 
-  //OK check the mempool objects and sort by tx id
-  //If a transaction say that I send and at he sametime receive, that means that Im sending
   if (history.length > 0) {
     return (
-      <article id="mempool" tabIndex={0} aria-busy="true">
-        <ul>
-          {history.map((item, index: number) => {
-            const asset = item.assets[0];
-            const name = asset.assetName;
-            const amount = Math.abs(asset.satoshis) / 1e8;
-            return (
-              <li key={index}>
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <div>
-                    {item.isSent === true ? "sending" : "receiving"}{" "}
-                    {formatNumberWith8Decimals(amount)} <AssetName name={name} />
+      <div
+        id="mempool"
+        tabIndex={0}
+        aria-busy="true"
+        className="neurai-card neurai-card--compact"
+      >
+        <ul className="list-none m-0 p-0 flex flex-col gap-2">
+          {history.flatMap((item, itemIndex: number) => {
+            // A single transaction can touch several assets at once. The most
+            // common case is a reissue: the owner token (MYTOKEN!) is spent
+            // and returned in the same tx, so its net delta is 0 and would
+            // show as "receiving 0 MYTOKEN!" if we only looked at assets[0].
+            // Drop net-zero entries and render every remaining asset.
+            const meaningful = item.assets.filter((asset) => toRawInteger(asset.satoshis) !== 0n);
+            if (meaningful.length === 0) return [];
+            return meaningful.map((asset, assetIndex) => {
+              const name = asset.assetName;
+              const amount = absAmount(asset.value);
+              const isReceiving = toRawInteger(asset.satoshis) > 0n;
+              return (
+                <li key={`${itemIndex}-${assetIndex}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-sm">
+                      {isReceiving ? "receiving" : "sending"}{" "}
+                      {formatNumberWith8Decimals(amount)} <AssetName name={name} />
+                    </div>
+                    <div>
+                      <AssetLink wallet={wallet} assetName={name} />
+                    </div>
                   </div>
-
-                  <div>
-                    <AssetLink wallet={wallet} assetName={name} />
-                  </div>
-                </div>
-              </li>
-            );
+                </li>
+              );
+            });
           })}
         </ul>
-      </article>
+      </div>
     );
   }
   return <span id="mempool" tabIndex={0} />;

@@ -1,0 +1,104 @@
+# Publish a GitHub release when the version in package.json changes on master.
+#
+# The tag is the bare version (for example 1.3.4), as in the existing tags. A version
+# that already has a tag is skipped, so other edits to package.json do not release.
+# The release holds one zip per build target (all, mainnet, testnet) and SHA256SUMS.txt.
+# A version with a suffix (1.4.0-beta1) is published as a pre-release.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check version
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version and look for its tag
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::package.json version '$version' is not a valid release version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
+            echo "::notice::Tag $version already exists; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Build and publish
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: yarn test --ci
+
+      - name: Build every target
+        run: |
+          node update-build-date.js
+          for target in all mainnet testnet; do
+            WALLET_BUILD=$target npx parcel build public/index.html --no-source-maps \
+              --dist-dir "out/$target" --cache-dir ".parcel-cache/$target"
+          done
+
+      - name: Package
+        run: |
+          mkdir -p out/release
+          for target in all mainnet testnet; do
+            (cd "out/$target" && zip -qrX "../release/neurai-webwallet-$VERSION-$target.zip" .)
+          done
+          (cd out/release && sha256sum -- *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Release notes
+        run: node scripts/release-notes.mjs "$VERSION" "$GITHUB_SHA" > out/release-notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$VERSION" out/release/* \
+            --target "$GITHUB_SHA" \
+            --title "Neurai Web Wallet $VERSION" \
+            --notes-file out/release-notes.md \
+            "${prerelease[@]}"

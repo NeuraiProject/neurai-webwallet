@@ -1,0 +1,41 @@
+.privacy-bench-progress {
+  position: relative;
+  height: .8rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-300) 80%, transparent);
+}
+.privacy-bench-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width .4s ease;
+}
+.privacy-bench-progress__pulse {
+  position: absolute;
+  top: 0;
+  width: 2.4rem;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-primary-content) 60%, transparent), transparent);
+  animation: privacy-bench-pulse 1.5s ease-in-out infinite;
+}
+@keyframes privacy-bench-pulse { from { transform: translateX(-2.5rem); opacity: .2; } 50% { opacity: 1; } to { transform: translateX(1rem); opacity: .2; } }
+.privacy-bench-steps { list-style: none; padding: 0; margin-bottom: 0; }
+.privacy-bench-step { display: flex; align-items: center; gap: .85rem; padding: .7rem 0; border-top: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent); }
+.privacy-bench-step__index { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border: 1px solid color-mix(in srgb, var(--color-base-content) 25%, transparent); border-radius: .55rem; font: 700 .68rem "Lucida Console", "Courier New", monospace; }
+.privacy-bench-step.is-active .privacy-bench-step__index { color: var(--color-primary); border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 15%, transparent); }
+.privacy-bench-step.is-done .privacy-bench-step__index { color: var(--color-success-content); border-color: var(--color-success); background: var(--color-success); }
+.privacy-bench-readouts { display: grid; gap: .2rem; }
+.privacy-bench-readouts > div { display: flex; justify-content: space-between; gap: 1rem; padding: .72rem 0; border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent); font-size: .82rem; }
+.privacy-bench-readouts strong { flex: none; font-family: "Lucida Console", "Courier New", monospace; font-size: .78rem; }
+.privacy-bench-proof { border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent); background: color-mix(in srgb, var(--color-warning) 10%, transparent); border-radius: .75rem; padding: 1rem; }
+.privacy-bench-proof__eyebrow { color: color-mix(in srgb, var(--color-base-content) 70%, transparent); font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+@media (prefers-reduced-motion: reduce) { .privacy-bench-progress__fill { transition: none; } .privacy-bench-progress__pulse { animation: none; } }
+.privacy-bench-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; }
+.privacy-bench-file { display: grid; gap: .35rem; min-width: 0; padding: .85rem; border: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent); border-radius: .65rem; font-size: .75rem; }
+.privacy-bench-file input { width: 100%; min-width: 0; font-size: .75rem; }
+.privacy-bench-file small { min-width: 0; overflow-wrap: anywhere; color: color-mix(in srgb, var(--color-base-content) 65%, transparent); }
+.privacy-bench-proof-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
+.privacy-bench-proof-stage { display: flex; flex-direction: column; gap: .35rem; padding: .7rem; border: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent); border-radius: .6rem; font: .7rem "Lucida Console", "Courier New", monospace; }
+.privacy-bench-proof-stage.is-active { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
+.privacy-bench-proof-stage.is-done { border-color: var(--color-success); }

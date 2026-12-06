@@ -1,33 +1,33 @@
-import React, { SyntheticEvent } from "react";
+import React from "react";
+import { IconSun, IconMoon } from "../icons";
 
-/*
-
-  Modify the HTML element on switch light/dark mode
-*/
+/**
+ * Toggle the wallet's color theme by flipping the `data-theme` attribute on
+ * `<html>`. The values match DaisyUI's registered theme names (`light` /
+ * `dark`) so a single attribute drives both DaisyUI and any leftover Pico
+ * `[data-theme="..."]` selectors.
+ */
 export function LightModeToggle() {
   const element = document.querySelector("html");
   const attr = element?.getAttribute("data-theme");
   const [isDarkMode, setIsDarkMode] = React.useState(attr === "dark");
 
-  const onChange = function (event: SyntheticEvent) {
-    const text = isDarkMode === true ? "light" : "dark";
+  const toggleMode = () => {
+    const text = isDarkMode ? "light" : "dark";
     element?.setAttribute("data-theme", text);
     localStorage.setItem("data-theme", text);
     setIsDarkMode(!isDarkMode);
   };
+
   return (
-    <div className="light-mode-toggle">
-      <form className="rebel-light-mode__toggle-form">
-        <label className="rebel-light-mode__toggle-form-label">
-          <input
-            type="checkbox"
-            role="switch"
-            onChange={onChange}
-            checked={isDarkMode}
-          />{" "}
-          Dark mode
-        </label>
-      </form>
-    </div>
+    <button
+      type="button"
+      className="neurai-btn--icon"
+      onClick={toggleMode}
+      title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+      aria-label={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+    >
+      {isDarkMode ? <IconSun /> : <IconMoon />}
+    </button>
   );
 }

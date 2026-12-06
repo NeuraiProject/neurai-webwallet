@@ -1,62 +1,48 @@
 import React from "react";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
-import { getAssetBalanceIncludingMempool } from "./utils";
+import { getAssetBalanceIncludingMempool, isBaseAssetName } from "./utils";
 import { AssetName } from "./AssetName";
 
 import networkInfo from "./networkInfo";
 import { formatNumberWith8Decimals } from "./formatNumberWith8Decimals";
+import { AssetPlaceholder } from "./components/AssetPlaceholder";
 
-const imageStyle = {
-  maxWidth: "80px",
-  maxHeight: "80px",
-  borderRadius: "10px",
-  marginRight: "10px",
-  marginBottom: "5px",
-  background: "white",
-};
-interface IAsset {
-  assetName: string;
-  balance: number;
-}
-export function Assets({ wallet, assets, mempool }) {
+export function Assets({ wallet, assets, mempool }: { wallet: Wallet; assets: import("./Types").IAsset[]; mempool: import("./utils").MempoolAsset[] | null }) {
   const allAssets = getAssetBalanceIncludingMempool(wallet, assets, mempool);
 
   return (
-    <article>
-      <h5>Assets / Tokens</h5>
-      <table role="grid">
+    <div className="neurai-card">
+      <h5 className="neurai-card__title mb-3">Assets / Tokens</h5>
+      <table className="table w-full">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Amount</th>
+            <th className="text-left">Name</th>
+            <th className="text-right">Amount</th>
           </tr>
         </thead>
         <tbody>
           {Object.keys(allAssets).map((assetName: string) => {
-            if (assetName === wallet.baseCurrency) {
-              return null; //Exclude base currency XNA
+            if (isBaseAssetName(assetName, wallet.baseCurrency)) {
+              return null;
             }
             const balance = allAssets[assetName];
             if (balance === 0) {
               return null;
             }
-            const tdStyle = {
-              paddingBottom: 20,
-              paddingTop: 20,
-              paddingLeft:0
-            };
             return (
               <tr key={assetName || Math.random()}>
-                <td style={tdStyle}>
+                <td>
                   <LinkToIPFS wallet={wallet} assetName={assetName} />
                 </td>
-                <td style={tdStyle}>{formatNumberWith8Decimals(balance)}</td>
+                <td className="text-right tabular-nums">
+                  {formatNumberWith8Decimals(balance)}
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-    </article>
+    </div>
   );
 }
 
@@ -68,13 +54,21 @@ interface IAsset {
   ipfs_hash: string;
   assetName: string;
 }
+
+const linkClass = "inline-flex items-center gap-2 no-underline hover:text-primary";
+const thumbClass = "w-10 h-10 rounded-md bg-white object-contain";
+
 function LinkToIPFS({ wallet, assetName }: LinkToIPFSProps) {
   const [assetData, setAssetData] = React.useState<IAsset | null>(null);
 
   React.useEffect(() => {
-    const promise = wallet.rpc("getassetdata", [assetName]);
+    if (isBaseAssetName(assetName, wallet.baseCurrency)) {
+      setAssetData(null);
+      return;
+    }
+    const promise = wallet.rpc("getassetdata", [assetName]) as Promise<IAsset | null>;
     promise.then(setAssetData);
-  }, []);
+  }, [assetName, wallet.baseCurrency]);
 
   if (assetData && assetData.ipfs_hash) {
     const url = "https://gateway.pinata.cloud/ipfs/" + assetData.ipfs_hash;
@@ -82,30 +76,23 @@ function LinkToIPFS({ wallet, assetName }: LinkToIPFSProps) {
 
     return (
       <div>
-        <a
-          href={url}
-          target="asset"
-          style={{ textDecoration: "none", color: "var(--pico-contrast)" }}
-        >
+        <a href={url} target="asset" className={linkClass}>
           <img
             src={imageURL}
-            style={imageStyle}
+            className={thumbClass}
             onError={(event) => {
               const target = event.target as HTMLImageElement;
               target.style.display = "none";
             }}
-          ></img>
+          />
           <AssetName name={assetName} />
         </a>
       </div>
     );
   }
   return (
-    <span>
-      <img
-        style={imageStyle}
-        src="https://socialistmodernism.com/wp-content/uploads/2017/07/placeholder-image.png"
-      ></img>
+    <span className={linkClass}>
+      <AssetPlaceholder />
       <AssetName name={assetName} />
     </span>
   );

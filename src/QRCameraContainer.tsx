@@ -16,7 +16,11 @@ export function QRCameraContainer({ onChange }: IQRCameraCointainerProps) {
     <div>
       {qr}
       {showQRCode === false && (
-        <button style={{ maxWidth: 200 }} onClick={() => setShowQRCode(true)}>
+        <button
+          type="button"
+          className="neurai-btn--secondary"
+          onClick={() => setShowQRCode(true)}
+        >
           Scan QR code
         </button>
       )}

@@ -1,15 +1,26 @@
 {
   "name": "neurai-wallet",
-  "version": "1.0.8",
+  "version": "1.5.0",
   "description": "Web wallet for Neurai",
   "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "parcel build index.html --no-source-maps",
-    "watch": "parcel watch index.html",
-    "start": "parcel index.html",
-    "dev": "parcel index.html --https",
-    "postinstall": "node generateCommitHash.js"
+    "test": "jest -c test/jest.config.js",
+    "test:watch": "jest -c test/jest.config.js --watch",
+    "test:coverage": "jest -c test/jest.config.js --coverage",
+    "build": "parcel build public/index.html --no-source-maps",
+    "build:mainnet": "WALLET_BUILD=mainnet npm run build",
+    "build:testnet": "WALLET_BUILD=testnet npm run build",
+    "build:all": "WALLET_BUILD=all npm run build",
+    "prebuild": "node update-build-date.js",
+    "watch": "parcel watch public/index.html",
+    "start": "parcel public/index.html",
+    "start:mainnet": "WALLET_BUILD=mainnet npm start",
+    "start:testnet": "WALLET_BUILD=testnet npm start",
+    "start:all": "WALLET_BUILD=all npm start",
+    "prestart": "node update-build-date.js",
+    "dev": "parcel public/index.html --https",
+    "postinstall": "node generateCommitHash.js",
+    "privacy:install:c7": "node scripts/install-privacy-c7.mjs"
   },
   "keywords": [
     "Neurai",
@@ -17,36 +28,96 @@
   ],
   "author": "Neurai Community",
   "license": "MIT",
-  "dependencies": {
-    "@neuraiproject/neurai-history-list": "^1.2.5",
-    "@neuraiproject/neurai-jswallet": "0.12.1",
-    "@neuraiproject/neurai-key": "^2.8.4",
-    "@neuraiproject/neurai-message": "^0.7.1",
-    "@types/react": "^18.2.6",
-    "@types/react-dom": "^18.2.4",
-    "bip39": "^3.1.0",
-    "crypto-js": "^4.2.0",
-    "parcel": "^2.13.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-qr-reader": "^3.0.0-beta-1"
+  "//alias": "The depin-msg package declares \"browser\": its minified IIFE bundle, which assigns a global and exposes no named exports. Parcel prefers `browser`, so every named import from it resolved to undefined at runtime while Jest (which resolves `main`) stayed green. Point the bundler at the ESM build; types still come from the package root.",
+  "alias": {
+    "@neuraiproject/neurai-depin-msg": "@neuraiproject/neurai-depin-msg/dist/neurai-depin-msg.mjs"
   },
-  "overrides": {
-    "react-qr-reader": {
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "//resolutions": "Security floors for Yarn; npm equivalents are in overrides. Keep major-specific dependencies on their compatible release lines.",
+  "resolutions": {
+    "valibot": "^1.4.2",
+    "postcss": "^8.5.23",
+    "nanoid": "^3.3.18",
+    "js-yaml": "^3.15.2",
+    "ws": "^8.23.1",
+    "@babel/core": "^7.29.6",
+    "browserslist": "^4.28.8",
+    "baseline-browser-mapping": "^2.11.0",
+    "@ungap/structured-clone": "^1.3.1",
+    "cross-spawn": "^7.1.1",
+    "glob": "^14.0.6",
+    "test-exclude": "^8.0.0",
+    "**/test-exclude/minimatch": "^11.0.10",
+    "**/filelist/**/brace-expansion": "^2.1.7"
+  },
+  "dependencies": {
+    "@neuraiproject/neurai-assets": "^1.8.5",
+    "@neuraiproject/neurai-create-transaction": "^0.10.1",
+    "@neuraiproject/neurai-depin-msg": "^5.0.0",
+    "@neuraiproject/neurai-history-list": "^1.2.9",
+    "@neuraiproject/neurai-jswallet": "^0.19.0",
+    "@neuraiproject/neurai-message": "^0.11.0",
+    "@neuraiproject/neurai-privacy": "^0.5.0",
+    "@neuraiproject/neurai-sign-transaction": "^3.6.1",
+    "@neuraiproject/neurai-silent-payments": "^0.1.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@yudiel/react-qr-scanner": "^2.5.1",
+    "bip39": "^3.1.0",
+    "dompurify": "^3.5.1",
+    "marked": "^18.0.2",
+    "parcel": "^2.16.3",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "react-icons": "^5.6.0",
+    "snarkjs": "0.7.6"
   },
   "devDependencies": {
-    "@parcel/packager-raw-url": "^2.14.4",
-    "@parcel/transformer-webmanifest": "2.16.0",
+    "@parcel/packager-raw-url": "^2.16.4",
+    "@parcel/transformer-webmanifest": "^2.16.4",
+    "@tailwindcss/postcss": "^4.2.4",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.6.0",
     "assert": "^2.1.0",
+    "autoprefixer": "^10.5.0",
     "buffer": "^5.5.0||^6.0.0",
-    "crypto-browserify": "^3.12.1",
+    "daisyui": "^5.5.19",
     "events": "^3.3.0",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
+    "postcss": "^8.5.23",
     "process": "^0.11.10",
     "stream-browserify": "^3.0.0",
     "string_decoder": "^1.3.0",
+    "tailwindcss": "^4.2.4",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.9.3",
     "vm-browserify": "^1.1.2"
-  }
+  },
+  "overrides": {
+    "valibot": "^1.4.2",
+    "postcss": "$postcss",
+    "nanoid": "^3.3.18",
+    "js-yaml": "^3.15.2",
+    "ws": "^8.23.1",
+    "@babel/core": "^7.29.6",
+    "browserslist": "^4.28.8",
+    "baseline-browser-mapping": "^2.11.0",
+    "brace-expansion@1.x": "^1.1.21",
+    "brace-expansion@2.x": "^2.1.7",
+    "@ungap/structured-clone": "^1.3.1",
+    "cross-spawn": "^7.1.1",
+    "glob": "^14.0.6",
+    "test-exclude": {
+      ".": "^8.0.0",
+      "minimatch": "^11.0.10"
+    }
+  },
+  "@parcel/resolver-default": {
+    "packageExports": true
+  },
+  "@parcel/bundler-default": {
+    "disableSharedBundles": true
+  },
+  "//privacy-workers": "Keep cryptographic workers self-contained. Shared worker chunks omitted a SHA-256 module in the optimized multi-worker build; the browser integration test covers this regression."
 }

@@ -1,13 +1,15 @@
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import React from "react";
-import { Events, addEventListener } from "../Events";
+import { Events, addEventListener, removeEventListener } from "../Events";
 
 export function useBalance(wallet: Wallet | null, blockCount: number) {
-  const [balance, setBalance] = React.useState(0);
+  const [balance, setBalance] = React.useState<number | string>(0);
 
   const work = () => {
     if (wallet) {
-      wallet.getBalance().then(setBalance);
+      wallet.getBalance().then(setBalance).catch(() => {
+        // ignore while offline
+      });
     }
   };
 

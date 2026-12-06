@@ -1,5 +1,6 @@
 # Logs
 logs
+docs
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,6 +8,7 @@ yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
 package-lock.json
+tmp/
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
@@ -132,3 +134,26 @@ dist
 
 # ESP32 firmware and flash tools
 flash_esp32/
+
+# Ignore future changes to these files
+future-changes
+
+# Retired proving artifacts: never serve or bundle these old local files.
+/public/privacy-c3/
+
+# Ephemeral, independently pinned regtest browser deployments.
+/test/browser/generated/
+
+# Public C4 TEST proving artifacts (installed and hash-checked locally).
+/public/privacy-c4/
+
+# Public C5 TEST proving artifacts (installed and hash-checked locally).
+/public/privacy-c5/
+
+/public/privacy-c6/
+
+# Public C7 TEST proving artifacts (the C6 files, checked against the C7 pins).
+/public/privacy-c7/
+
+# Public per-asset C6 TEST parameters, verified by the installer.
+/public/privacy-c6-assets/

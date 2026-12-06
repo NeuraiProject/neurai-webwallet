@@ -1,0 +1,132 @@
+/*
+ * Global styles. With Pico CSS removed, the app's visual system lives in
+ * Tailwind v4 + DaisyUI v5 (configured in src/styles/tailwind.css) and the
+ * `.neurai-*` primitives in src/styles/primitives.css. This file keeps a
+ * tiny set of true globals: html/body baseline, the loading splash
+ * animation, the custom font, and the few legacy hooks still used by the
+ * app shell.
+ */
+
+html,
+body {
+  min-height: 100vh;
+  margin: 0;
+}
+
+body {
+  background-color: var(--color-base-100, #f4f4f6);
+  color: var(--color-base-content, #111827);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: background-color 0.25s, color 0.25s;
+  /* Sticky-footer pattern: body is a flex column whose children (just <main>)
+     fill the viewport vertically. Combined with `flex-1` on <main> and
+     `mt-auto` on the Footer, the footer hugs the bottom on short pages. */
+  display: flex;
+  flex-direction: column;
+}
+
+
+@font-face {
+  font-family: Quicksand;
+  src: url(Quicksand-VariableFont_wght.ttf);
+}
+
+/* Splash / loader animation */
+@keyframes taadaa {
+  0%   { opacity: 1; }
+  50%  { opacity: 0.1; }
+  100% { opacity: 1; }
+}
+
+#loading {
+  animation: taadaa 5s infinite;
+}
+
+/* PIN dialog reset button — always red regardless of theme. */
+.rebel-pin-reset-button,
+.rebel-pin-reset-button:hover,
+.rebel-pin-reset-button:active,
+.rebel-pin-reset-button:focus,
+.rebel-pin-reset-button:focus-visible {
+  background-color: #ef4444 !important;
+  border-color: #ef4444 !important;
+  color: #ffffff !important;
+}
+
+.rebel-pin-reset-button:hover {
+  filter: brightness(0.95);
+}
+
+/* PIN dialog banner */
+.rebel-pin-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.rebel-pin-divider {
+  width: 100%;
+  margin: 0.25rem 0 0.75rem;
+  border: 0;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+}
+
+.rebel-pin-title {
+  margin: 0 0 0.5rem;
+}
+
+.rebel-pin-banner__logo {
+  width: 40px;
+  height: 40px;
+}
+
+.rebel-pin-banner__text {
+  margin: 0;
+  font-weight: 700;
+}
+
+span.rebel-pin-title {
+  display: block;
+  font-weight: 700;
+}
+
+/*
+ * Side-by-side mempool/content layout used by the main routes. Mobile-first
+ * column stack; desktop puts content on the left and mempool on the right.
+ */
+.rebel-content-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.rebel-content-container__mempool,
+.rebel-content-container__content {
+  flex: 1;
+}
+
+/* Stack of cards inside the route slot — keep cards spaced like the
+   faucet's `.page-content` (gap 1.25rem). */
+.rebel-content-container__content {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .rebel-content-container {
+    flex-direction: row;
+  }
+  #mempool {
+    margin-left: 0;
+  }
+  .rebel-content-container__content {
+    order: -1;
+    flex: 2;
+  }
+}
+
+#mempool {
+  zoom: 0.75;
+}
