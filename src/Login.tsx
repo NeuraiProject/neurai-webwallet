@@ -58,7 +58,8 @@ export function Login({
   onLogin,
   onNetworkChange,
 }: {
-  onLogin: (data: { mnemonicData: string; persist: boolean; network: ChainType }) => void;
+  /** `created`: the words were made here now, not restored. */
+  onLogin: (data: { mnemonicData: string; persist: boolean; network: ChainType; created: boolean }) => void;
   onNetworkChange?: (network: ChainType) => void;
 }) {
   const [mode, setMode] = React.useState<Mode>("recover");
@@ -197,7 +198,7 @@ export function Login({
 
     const mnemonicData = passphrase ? `${value}|||${passphrase}` : value;
     localStorage.setItem(NETWORK_STORAGE_KEY, network);
-    onLogin({ mnemonicData, persist: true, network });
+    onLogin({ mnemonicData, persist: true, network, created: mode === "create" });
     return false;
   }
 

@@ -41,6 +41,19 @@ describe('C7 silent confirmed-state refresh',()=>{
  it('discards late results after locking or changing the RPC scope',async()=>{
   const job=deferred();options.scan.mockImplementationOnce(()=>job.promise);render();hash='22'.repeat(32);await tick();options.active=false;render();await act(async()=>job.resolve({scan:{}}));expect(options.apply).not.toHaveBeenCalled();expect(api.isRunning()).toBe(false);
  });
+ it('scans slice after slice while the search for notes goes on, then only for a new block',async()=>{
+  options.searching=true;render();
+  await act(async()=>jest.advanceTimersByTime(1000));expect(options.scan).toHaveBeenCalledTimes(1);
+  await act(async()=>jest.advanceTimersByTime(1000));expect(options.scan).toHaveBeenCalledTimes(2);
+  options.searching=false;render();
+  await act(async()=>jest.advanceTimersByTime(1000));expect(options.scan).toHaveBeenCalledTimes(2);
+  await tick();expect(options.scan).toHaveBeenCalledTimes(2);expect(options.rpc).toHaveBeenCalledWith('getbestblockhash',[]);
+  hash='22'.repeat(32);await tick();expect(options.scan).toHaveBeenCalledTimes(3);
+ });
+ it('does not search while paused or hidden',async()=>{
+  options.searching=true;options.paused=true;render();await act(async()=>jest.advanceTimersByTime(3000));expect(options.rpc).not.toHaveBeenCalled();
+  options.paused=false;jest.spyOn(document,'visibilityState','get').mockReturnValue('hidden');render();await act(async()=>jest.advanceTimersByTime(3000));expect(options.rpc).not.toHaveBeenCalled();
+ });
  it('reset detaches an old scan so it cannot overwrite a newly opened session',async()=>{
   const old=deferred(),fresh=deferred();options.scan.mockImplementationOnce(()=>old.promise).mockImplementationOnce(()=>fresh.promise);render();hash='22'.repeat(32);await tick();act(()=>api.reset());await tick();expect(options.scan).toHaveBeenCalledTimes(2);
   await act(async()=>old.resolve({old:true}));expect(options.apply).not.toHaveBeenCalled();expect(api.isRunning()).toBe(true);

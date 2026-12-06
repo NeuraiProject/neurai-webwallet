@@ -2,9 +2,9 @@
 import React,{act} from 'react';
 import {createRoot,Root} from 'react-dom/client';
 import {C7PrivacyPool} from '../../src/privacy-pool/C7PrivacyPool';
-const mock={derive:jest.fn(),openJournal:jest.fn(),scan:jest.fn(),prepare:jest.fn(),rebuild:jest.fn(),recordSigned:jest.fn(),broadcastAttempt:jest.fn(),backup:jest.fn(),terminate:jest.fn(),newAddress:jest.fn(),releaseDraft:jest.fn()};
+const mock={derive:jest.fn(),openJournal:jest.fn(),scan:jest.fn(),prepare:jest.fn(),rebuild:jest.fn(),recordSigned:jest.fn(),broadcastAttempt:jest.fn(),backup:jest.fn(),terminate:jest.fn(),newAddress:jest.fn(),releaseDraft:jest.fn(),forgetBirth:jest.fn()};
 jest.mock('@neuraiproject/neurai-privacy/client',()=>{
- const a=jest.requireActual('@neuraiproject/neurai-privacy/client');return {...a,C7WorkerClient:jest.fn(()=>mock),IndexedDbJournalStore:jest.fn(()=>({close:jest.fn()})),admitTransaction:jest.fn(async()=>({txid:'aa'.repeat(32)})),publishTransaction:jest.fn(async()=> 'aa'.repeat(32)),inspectFundingTransaction:jest.fn(async()=>({points:[],feeAtomic:1000000n}))};
+ const a=jest.requireActual('@neuraiproject/neurai-privacy/client');return {...a,C7WorkerClient:jest.fn(()=>mock),IndexedDbJournalStore:jest.fn(()=>({close:jest.fn()})),admitTransaction:jest.fn(async()=>({txid:'aa'.repeat(32)})),publishTransaction:jest.fn(async()=> 'aa'.repeat(32)),inspectFundingTransaction:jest.fn(async()=>({points:[],feeAtomic:1000000n})),c7PoolDownloadEstimate:jest.fn(async()=>null)};
 });
 jest.mock('@neuraiproject/neurai-sign-transaction',()=>({__esModule:true,default:{sign:jest.fn()}}));
 jest.mock('../../src/privacy-pool/walletNetwork',()=>({...jest.requireActual('../../src/privacy-pool/walletNetwork'),signPoolInputs:jest.fn(()=> 'SIGNED_TEST_DEPOSIT')}));
@@ -16,7 +16,7 @@ function deferred(){let resolve!:(x:any)=>void;const promise=new Promise<any>(r=
 describe('C7 private wallet lifecycle',()=>{
  let host:HTMLDivElement,root:Root;
  const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!;
- beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();wallet.getUTXOs.mockResolvedValue([]);wallet.createTransaction=jest.fn(async()=>({debug:{signedTransaction:'SIGNED_FUNDING'}}));wallet.rpc.mockResolvedValue(22485);host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+ beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();localStorage.clear();jest.requireMock('@neuraiproject/neurai-privacy/client').c7PoolDownloadEstimate.mockResolvedValue(null);wallet.getUTXOs.mockResolvedValue([]);wallet.createTransaction=jest.fn(async()=>({debug:{signedTransaction:'SIGNED_FUNDING'}}));wallet.rpc.mockResolvedValue(22485);host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   mock.derive.mockResolvedValue({identity:{addresses:address}});mock.openJournal.mockResolvedValue({journal:{operations:[]}});mock.scan.mockResolvedValue(state);mock.backup.mockResolvedValue({cipher:'ENCRYPTED TEST'});URL.createObjectURL=jest.fn(()=>'blob:test');URL.revokeObjectURL=jest.fn();jest.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
  });
  afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
@@ -266,6 +266,77 @@ describe('C7 private wallet lifecycle',()=>{
    await act(async()=>{button('Save encrypted backup').click();await Promise.resolve();});expect(mock.backup).not.toHaveBeenCalled();expect(host.textContent).toContain('Waiting for balance refresh');
    await act(async()=>job.resolve(state));expect(mock.backup).toHaveBeenCalledTimes(1);expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
   }finally{jest.useRealTimers();}
+ });
+ const withStatus=(status:object,result:object={})=>({...state,scan:{...state.scan,result:{...state.scan.result,...result,status}}});
+ const complete={detectionComplete:true,spendsVerified:true,readyToPay:true};
+ const opened=async(r:any=runtime)=>{act(()=>root.render(<C7PrivacyPool wallet={wallet} mnemonic="TEST words" runtime={r}/>));await act(async()=>{button('Open private wallet').click();await new Promise(r=>setTimeout(r,0));});};
+ it('shows the balance as soon as it is known, then the three states of the scan',async()=>{
+  const job=deferred();mock.scan.mockImplementationOnce(()=>job.promise);await open();
+  const {C7WorkerClient}=jest.requireMock('@neuraiproject/neurai-privacy/client');const {onScan}=C7WorkerClient.mock.calls.at(-1)[0];
+  const provisional={detectedFrom:22400,detectionComplete:false,spendsVerified:false,readyToPay:false};
+  act(()=>onScan({type:'scan',result:withStatus(provisional).scan.result,addresses:address}));
+  expect(host.textContent).toContain('900 XNA');expect(host.textContent).toContain('Notes searched from block 22,400 · searching older blocks');
+  expect(host.textContent).toContain('Verifying spends: the balance is provisional');expect(host.textContent).toContain('Not ready to pay yet');
+  await act(async()=>job.resolve(withStatus({...provisional,spendsVerified:true,readyToPay:true})));
+  expect(host.textContent).toContain('Spends verified at the tip');expect(host.textContent).toContain('Ready to pay');expect(host.textContent).toContain('searching older blocks');
+  expect(mock.scan).toHaveBeenCalledWith({detectionBudgetMs:4000});
+ });
+ it('goes on searching for notes slice after slice without a new block, then waits for blocks',async()=>{
+  jest.useFakeTimers();try{
+   wallet.rpc.mockImplementation(async(m:string)=>m==='getbestblockhash'?'11'.repeat(32):22485);
+   const searching=withStatus({detectedFrom:22400,detectionComplete:false,spendsVerified:true,readyToPay:true});
+   mock.scan.mockResolvedValueOnce(searching).mockResolvedValueOnce(searching).mockResolvedValueOnce(withStatus({detectedFrom:1000,...complete}));
+   act(()=>root.render(<C7PrivacyPool wallet={wallet} mnemonic="TEST words" runtime={runtime}/>));await act(async()=>{button('Open private wallet').click();await Promise.resolve();});
+   expect(mock.scan).toHaveBeenCalledTimes(1);
+   await act(async()=>jest.advanceTimersByTime(1000));expect(mock.scan).toHaveBeenCalledTimes(2);
+   await act(async()=>jest.advanceTimersByTime(1000));expect(mock.scan).toHaveBeenCalledTimes(3);
+   expect(host.textContent).toContain('Notes searched from block 1,000');expect(host.textContent).not.toContain('searching older blocks');
+   await act(async()=>jest.advanceTimersByTime(20000));expect(mock.scan).toHaveBeenCalledTimes(3);
+   expect(mock.scan.mock.calls.every(c=>c[0]?.detectionBudgetMs===4000)).toBe(true);
+  }finally{jest.useRealTimers();}
+ });
+ it('searches the notes of words made here from their birth block, and from the start on request',async()=>{
+  const hash='ab'.repeat(32);localStorage.setItem('privacy_wallet:xna-ecdsa-test',JSON.stringify({birth:{height:22400,hash}}));
+  wallet.rpc.mockImplementation(async(m:string,p:any[])=>m==='getblockhash'?(p[0]===22400?hash:'cd'.repeat(32)):22485);
+  mock.scan.mockResolvedValueOnce(withStatus({detectedFrom:22400,...complete}));
+  await opened({...runtime,config:{...runtime.config,deployment:{...runtime.config.deployment,anchor:{height:1000}}}});
+  expect(mock.derive).toHaveBeenCalledWith(expect.objectContaining({birthHeight:22400}));
+  expect(mock.openJournal).toHaveBeenCalledWith({create:true,backup:undefined,birth:{height:22400,hash}});
+  expect(host.textContent).toContain('looks for its notes from block 22,400');
+  mock.forgetBirth.mockResolvedValue({});mock.scan.mockResolvedValueOnce(withStatus({detectedFrom:1000,...complete}));
+  await act(async()=>{button('Search from the start').click();await new Promise(r=>setTimeout(r,0));});
+  expect(mock.forgetBirth).toHaveBeenCalledTimes(1);expect(mock.scan).toHaveBeenLastCalledWith({detectionBudgetMs:4000});
+  expect(JSON.parse(localStorage.getItem('privacy_wallet:xna-ecdsa-test')!)).toEqual({read:22485});
+  expect(button('Search from the start')).toBeUndefined();expect(host.textContent).toContain('Notes searched from block 1,000');
+ });
+ it('ignores a birth block the chain no longer has',async()=>{
+  localStorage.setItem('privacy_wallet:xna-ecdsa-test',JSON.stringify({birth:{height:22400,hash:'ab'.repeat(32)}}));
+  wallet.rpc.mockImplementation(async(m:string)=>m==='getblockhash'?'cd'.repeat(32):22485);
+  await open();
+  expect(mock.derive).toHaveBeenCalledWith(expect.objectContaining({birthHeight:null}));expect(mock.openJournal).toHaveBeenCalledWith({create:true,backup:undefined});
+ });
+ it('asks before a large first download, stays locked when declined and asks no more once the pool was read',async()=>{
+  const {c7PoolDownloadEstimate}=jest.requireMock('@neuraiproject/neurai-privacy/client');c7PoolDownloadEstimate.mockResolvedValue({chunks:300,bytes:105_000_000});
+  const ask=jest.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await open();
+  expect(ask).toHaveBeenCalledTimes(1);expect(ask.mock.calls[0][0]).toContain('about 105 MB');expect(c7PoolDownloadEstimate).toHaveBeenCalledWith(expect.any(Function),runtime.config.deployment,{birthHeight:null});
+  expect(mock.derive).not.toHaveBeenCalled();expect(runtime.createWorker).not.toHaveBeenCalled();
+  expect(Array.from(host.querySelectorAll('[role="status"]')).at(-1)!.textContent).toContain('Private wallet locked');
+  mock.scan.mockResolvedValueOnce(withStatus({detectedFrom:1000,...complete}));
+  await act(async()=>{button('Open private wallet').click();await new Promise(r=>setTimeout(r,0));});
+  expect(ask).toHaveBeenCalledTimes(2);expect(mock.derive).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('Ready to pay');
+  act(()=>button('Lock private wallet').click());
+  await act(async()=>{button('Open private wallet').click();await new Promise(r=>setTimeout(r,0));});
+  expect(ask).toHaveBeenCalledTimes(2);expect(mock.derive).toHaveBeenCalledTimes(2);
+ });
+ it('does not ask on Wi-Fi or for a small download',async()=>{
+  const {c7PoolDownloadEstimate}=jest.requireMock('@neuraiproject/neurai-privacy/client');const ask=jest.spyOn(window,'confirm');
+  Object.defineProperty(navigator,'connection',{value:{type:'wifi',saveData:false},configurable:true});
+  try{c7PoolDownloadEstimate.mockResolvedValue({chunks:300,bytes:105_000_000});await open();expect(c7PoolDownloadEstimate).not.toHaveBeenCalled();expect(mock.derive).toHaveBeenCalledTimes(1);}
+  finally{delete (navigator as any).connection;}
+  act(()=>button('Lock private wallet').click());c7PoolDownloadEstimate.mockResolvedValue({chunks:10,bytes:3_500_000});
+  await act(async()=>{button('Open private wallet').click();await new Promise(r=>setTimeout(r,0));});
+  expect(c7PoolDownloadEstimate).toHaveBeenCalledTimes(1);expect(ask).not.toHaveBeenCalled();expect(mock.derive).toHaveBeenCalledTimes(2);
  });
  it('does not expose a late background balance after locking and can immediately reopen',async()=>{
   jest.useFakeTimers();try{

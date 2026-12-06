@@ -1,5 +1,5 @@
 /**
- * DePIN chat, protocol 2.
+ * DePIN chat, RPC 6.
  *
  * Every call is authenticated and every answer is verified before anything is
  * decrypted. The ordering that makes this work — one operation at a time, a
@@ -11,8 +11,8 @@
  * A private message is encrypted to exactly two keys: the recipient's and the
  * sender's. Leaving the sender out would mean losing your own outgoing messages
  * — the pool keeps them, but you could not open them from another device.
- * `buildDepinMessage` adds the sender's key itself, so only the recipient's is
- * supplied. The wire format marks the kind with a byte (`0x01` private, `0x02`
+ * The library adds the sender itself, so only the recipient's address is
+ * selected. The wire format marks the kind with a byte (`0x01` private, `0x02`
  * group), surfaced by the node as `message_type`.
  *
  * The recipient's key comes from the pool's signed recipient list, with the
@@ -367,9 +367,9 @@ export function useDePINChat(params: UseDePINChatParams) {
   /**
    * Pool statistics, read through their signed envelope.
    *
-   * Protocol 2 wrapped this reply too. Reading `total_messages` straight off the
-   * result — as the protocol-1 code did — yields `undefined` against an updated
-   * node, silently.
+   * The reply is signed by the pool and bound to our request. Reading
+   * `total_messages` straight off the raw result — as the protocol-1 code did —
+   * yields `undefined` against an updated node, silently.
    */
   const fetchStats = useCallback(async (): Promise<PoolStats | null> => {
     if (!client) return null;

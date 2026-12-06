@@ -1,6 +1,7 @@
 import { displayRaw, toRawInteger } from "./exactAmounts";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { IAsset } from "./Types";
+import { forgetPrivacyWallet } from "./privacy-pool/privacyLocal";
 
 const SEPARATOR = "|||";
 const STORAGE_KEY = "mnemonic";
@@ -277,6 +278,8 @@ export async function setMnemonicWithPin(
  * stored seeds (network-specific + legacy) are removed.
  */
 export function clearStoredWalletSecrets(network?: string) {
+  // What the private wallet of these words keeps here (birth block, first reading of the pool) goes with them.
+  forgetPrivacyWallet(network);
   if (network) {
     localStorage.removeItem(storageKeyFor(network));
     sessionStorage.removeItem(sessionKeyFor(network));

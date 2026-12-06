@@ -35,6 +35,7 @@ import { Balance } from "./Balance";
 import { SendPanel } from "./Send";
 import { Sweep } from "./Sweep";
 import { PrivacyPanel } from "./PrivacyPool";
+import { forgetPrivacyWallet, notePrivacyBirth, PRIVACY_BIRTH_WINDOW_MS } from "./privacy-pool/privacyLocal";
 import { Asset } from "./Asset";
 import { Sign } from "./sign/Sign";
 import { Settings } from "./Settings";
@@ -101,6 +102,10 @@ function App() {
   const [isSplashMinElapsed, setIsSplashMinElapsed] = React.useState(false);
 
   const walletInitInFlightRef = React.useRef(false);
+  // Words made here, from the Login submission to their first wallet instance: the private wallet takes its birth
+  // block from the node then, so it never searches older pool history for their notes.
+  const pendingCreatedAtRef = React.useRef<number | null>(null);
+  const newWordsRef = React.useRef<{ network: ChainType; at: number } | null>(null);
 
   const navLocked = !!rpcError;
   const dataWallet = navLocked ? null : wallet;
@@ -274,6 +279,12 @@ function App() {
           setWallet(w);
           setRpcError(null);
           setIsRpcTimeout(false);
+          const made = newWordsRef.current;
+          newWordsRef.current = null;
+          // Only right after the words were made: words that waited longer could have received payments elsewhere.
+          if (made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS) {
+            void notePrivacyBirth(made.network, (method, params) => w.rpc(method, params as any[]));
+          }
         }
       })
       .catch((err) => {
@@ -399,6 +410,10 @@ function App() {
                   persist: pendingPersist,
                   network,
                 });
+                // New words for this network: what was kept for the previous ones does not apply to them.
+                forgetPrivacyWallet(network);
+                newWordsRef.current = pendingCreatedAtRef.current === null ? null : { network, at: pendingCreatedAtRef.current };
+                pendingCreatedAtRef.current = null;
                 const { mnemonic: m, passphrase: p } = splitMnemonicAndPassphrase(pendingMnemonicData);
                 setMnemonic(m);
                 setPassphrase(p);
@@ -478,6 +493,7 @@ function App() {
           setNetwork(data.network);
           setPendingMnemonicData(data.mnemonicData);
           setPendingPersist(data.persist);
+          pendingCreatedAtRef.current = data.created ? Date.now() : null;
           setPinGateMode("setup");
           setPinGateError(null);
         }}

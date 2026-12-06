@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed: DePIN chat speaks RPC 6
+
+- **Requires the updated node.** The chat uses `@neuraiproject/neurai-depin-msg` 5, which speaks DePIN RPC 6 only: every request is signed over the pool's verified context (genesis, pool key, root, instance and membership revision). A node on an earlier protocol rejects every chat call. The testnet node already runs RPC 6.
+- **Each poll reads only what is new.** Reading follows the pool's admission sequence. The cursor is kept between polls, so traffic for other holders is not downloaded again.
+- **Membership changes and node restarts recover by themselves.** A verified `membership_stale` renews the nonces and rebuilds the operation once against the new revision. A send is re-encrypted and re-signed. A submit whose outcome is unknown is never replayed. After a node restart (`service_mismatch`) the next operation bootstraps again under the existing pin.
+- **Private messages reach any listed holder.** Only the selected holder and the sender are encrypted to, so this works even when the group exceeds the per-message recipient limit. The contact list asks for the full directory.
+- **Pins are bound to the genesis.** Pins saved before this change keep working. They gain the genesis binding the next time they verify.
+
+### Changed: Neurai libraries
+
+- `@neuraiproject/neurai-jswallet` 0.19.0, `neurai-assets` 1.8.5, `neurai-create-transaction` 0.10.1 and `neurai-sign-transaction` 3.6.1 (with `neurai-rpc` 0.10.0 and `neurai-scripts` 0.13.0). Additive releases: fees for script work (`feeWork`) and `testMempoolAccept`. No wallet code changes.
+- `@neuraiproject/neurai-privacy` is declared as ^0.5.0. The C7 view-tag worker needs `neurai-privacy/view-tag-worker`, which 0.4.x does not export.
+
 ### Changed: C7 is the only privacy pool
 
 - **The Privacy page opens the C7 XNA pool, with no pool selector.** Its instance is `C7TEST1106A#POOL`, born on the testnet restarted on 2026-11-05 (`src/privacy-pool/c7-testnet.json`).

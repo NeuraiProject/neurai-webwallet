@@ -30,9 +30,12 @@ const URL_A = "https://rpc-testnet.neurai.org/rpc";
 const KEY_A = "02" + "a".repeat(64);
 const KEY_B = "03" + "b".repeat(64);
 
+const GENESIS = "000000c710413a4265a996d30c86043aedef6a563900f1bc43fea61d5b2dc77d";
+
 const answerWith = (poolPublicKey: string) => ({
-  info: { token: "&DEPINTESTING", maxrecipients: 20, protocol: 2, depinpoolpkey: poolPublicKey },
-  pin: { serviceId: "", poolRoot: "&DEPINTESTING", poolPublicKey },
+  info: { token: "&DEPINTESTING", maxrecipients: 20, maxmessagesize: 1024, protocol: 6, depinpoolpkey: poolPublicKey },
+  pin: { serviceId: "", poolRoot: "&DEPINTESTING", poolPublicKey, network: GENESIS },
+  context: { network: GENESIS, pool_pubkey: poolPublicKey, pool_root: "&DEPINTESTING", membership_revision: "r" },
   trust: "tofu",
   fingerprint: poolPublicKey,
 });
@@ -122,6 +125,14 @@ describe("key rotation", () => {
     await expect(connect()).rejects.toBeInstanceOf(DepinPoolPinMismatchError);
   });
 
+  it("recognises the library's rejection by its stable code, not only its wording", async () => {
+    getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
+    await connect();
+    getDepinPoolInfo.mockRejectedValue(Object.assign(new Error("reply signature invalid"), { code: "DEPIN_REPLY_AUTH" }));
+
+    await expect(connect()).rejects.toBeInstanceOf(DepinPoolPinMismatchError);
+  });
+
   it("does not swallow an unrelated failure as a mismatch", async () => {
     getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
     await connect();
@@ -132,6 +143,42 @@ describe("key rotation", () => {
 });
 
 describe("stored pins", () => {
+  it("records the genesis the library bound the pin to", async () => {
+    getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
+
+    const { serviceId } = await connect();
+
+    expect(loadPin(serviceId)?.network).toBe(GENESIS);
+  });
+
+  it("returns the verified context every later request is signed over", async () => {
+    getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
+
+    const pool = await connect();
+
+    expect(pool.context).toMatchObject({ network: GENESIS, pool_pubkey: KEY_A });
+  });
+
+  it("keeps honouring a pin written before RPC 6, and binds it to the genesis once it verifies", async () => {
+    // Older pins have no genesis. They still pin the key: the library only
+    // checks the genesis when the pin carries one.
+    const serviceId = "v1|xna-test|https://rpc-testnet.neurai.org/rpc";
+    localStorage.setItem(
+      "depin_pool_pins",
+      JSON.stringify({ version: 1, pins: { [serviceId]: { serviceId, poolRoot: "&DEPINTESTING", poolPublicKey: KEY_A } } }),
+    );
+    getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
+
+    const pool = await connect();
+
+    expect(pool.firstContact).toBe(false);
+    expect(getDepinPoolInfo.mock.calls[0][0].trust).toEqual({
+      mode: "pinned",
+      pin: { serviceId, poolRoot: "&DEPINTESTING", poolPublicKey: KEY_A },
+    });
+    expect(loadPin(serviceId)).toEqual({ serviceId, poolRoot: "&DEPINTESTING", poolPublicKey: KEY_A, network: GENESIS });
+  });
+
   it("never crosses networks", async () => {
     getDepinPoolInfo.mockResolvedValue(answerWith(KEY_A));
     await connect();

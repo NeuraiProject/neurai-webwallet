@@ -102,7 +102,7 @@ export function isChatAvailable(chain: string): boolean {
 /**
  * The library's name for a chain.
  *
- * @throws If the chat is not available there — every protocol-2 call is gated
+ * @throws If the chat is not available there — every RPC 6 call is gated
  *   on availability, so reaching this with an unsupported chain is a bug, and
  *   guessing a network would derive addresses for the wrong chain.
  */

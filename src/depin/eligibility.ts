@@ -139,7 +139,7 @@ export function assetEligibility(
   return { assetName, amount, selectable: true, reason: 'eligible', message: '' };
 }
 
-/** True only for a decision that permits a protocol-2 call. */
+/** True only for a decision that permits an RPC 6 call. */
 export function isEligible(decision: AssetEligibility): boolean {
   return decision.selectable && decision.reason === 'eligible';
 }

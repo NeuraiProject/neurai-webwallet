@@ -55,8 +55,8 @@ describe("bundler resolution of the DePIN library", () => {
       "buildDepinMessageForPool",
       "submitDepinMessage",
       "clearDepinMessages",
-      "verifyDepinReply",
-      "decodePlainReply",
+      "callDepinRpc",
+      "decodeDepinRecipientDirectory",
       "poolKeyFingerprint",
     ]) {
       expect(source).toContain(`  ${name}`);

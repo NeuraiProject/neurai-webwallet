@@ -1,9 +1,9 @@
 /**
  * Trusting the DePIN pool's key.
  *
- * Under protocol 2 the node answers `depingetmsginfo` as `{ body, poolsig }`:
- * the content plus a signature made with the pool key. The catch is that the
- * key used to verify that signature travels INSIDE the body being verified, so
+ * Under RPC 6 the node answers `depingetmsginfo` with a body signed by the pool
+ * key and bound to our request. The catch is that, on first contact, the key
+ * used to verify that signature travels INSIDE the reply being verified, so
  * verifying it against itself proves the answer is self-consistent, not who
  * produced it. A substituted key arrives with a matching signature and passes.
  *
@@ -24,11 +24,13 @@
  *
  * ## What is persisted
  *
- * Only `{ serviceId, poolRoot, poolPublicKey }`, keyed by the service id.
- * Never credentials: they rotate without the endpoint changing and must not
- * reach storage.
+ * Only `{ serviceId, poolRoot, poolPublicKey, network }`, keyed by the service
+ * id, where `network` is the genesis hash the library bound the pin to. Pins
+ * written before RPC 6 lack it and stay valid: the library only checks it when
+ * present. Never credentials: they rotate without the endpoint changing and
+ * must not reach storage.
  */
-import { getDepinPoolInfo, poolKeyFingerprint } from '@neuraiproject/neurai-depin-msg';
+import { getDepinPoolInfo, poolKeyFingerprint, type DepinRpcContext } from '@neuraiproject/neurai-depin-msg';
 
 import { createDepinRpc, type WalletRpc } from './rpc';
 import { depinServiceId } from './serviceId';
@@ -40,6 +42,8 @@ export interface PoolPin {
   serviceId: string;
   poolRoot: string;
   poolPublicKey: string;
+  /** Genesis hash the pin is bound to. Absent on pins from before RPC 6. */
+  network?: string;
 }
 
 interface PinRecord {
@@ -111,7 +115,12 @@ function readRecord(): PinRecord {
         typeof pin?.poolPublicKey === 'string' &&
         pin.poolPublicKey.length > 0
       ) {
-        pins[key] = { serviceId: pin.serviceId, poolRoot: pin.poolRoot, poolPublicKey: pin.poolPublicKey };
+        pins[key] = {
+          serviceId: pin.serviceId,
+          poolRoot: pin.poolRoot,
+          poolPublicKey: pin.poolPublicKey,
+          ...(typeof pin.network === 'string' && pin.network ? { network: pin.network } : {}),
+        };
       }
     }
     return { version: STORAGE_VERSION, pins };
@@ -146,15 +155,30 @@ export function forgetPin(serviceId: string): void {
   writeRecord(record);
 }
 
+/** Library rejections that mean "this is not the pool you pinned". */
+function isPinRejection(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (code === 'DEPIN_PIN_MISMATCH' || code === 'DEPIN_REPLY_AUTH') return true;
+  return /pin|mismatch|poolPublicKey/i.test(String((err as Error)?.message ?? ''));
+}
+
 export interface VerifiedPool {
   /** The pool's own description, from the body whose signature verified. */
   info: {
     token: string;
     maxrecipients: number;
+    /** Plaintext limit the pool advertises, never above the protocol's own. */
+    maxmessagesize: number;
     protocol: number;
     depinpoolpkey: string;
     [key: string]: unknown;
   };
+  /**
+   * The verified service context every later request is signed against: pool,
+   * instance and membership revision. Only the bootstrap value; the client
+   * keeps the live one, which moves as membership changes.
+   */
+  context: DepinRpcContext;
   pin: PoolPin;
   serviceId: string;
   /** True when this contact created the pin, i.e. the key was taken on trust. */
@@ -164,7 +188,7 @@ export interface VerifiedPool {
 }
 
 /**
- * Fetches `depingetmsginfo`, verifies its `poolsig` and enforces the pin.
+ * Bootstraps against `depingetmsginfo`, verifies the reply and enforces the pin.
  *
  * @param params.rpc - The wallet's RPC function
  * @param params.chain - Wallet network, part of the pin's identity
@@ -191,9 +215,10 @@ export async function getVerifiedPool(params: {
       network: params.network,
     });
   } catch (err) {
-    // The library rejects a pinned mismatch; translate it into something the UI
-    // can act on, keeping the fingerprint the user already knows.
-    if (stored && /pin|mismatch|poolPublicKey/i.test(String((err as Error)?.message ?? ''))) {
+    // The library rejects a pinned mismatch — another key, root or genesis, or
+    // a reply that does not verify against the pinned key. Translate it into
+    // something the UI can act on, keeping the fingerprint the user knows.
+    if (stored && isPinRejection(err)) {
       throw new DepinPoolPinMismatchError(serviceId, fingerprint(stored.poolPublicKey), 'unknown');
     }
     throw err;
@@ -210,18 +235,24 @@ export async function getVerifiedPool(params: {
 
   // Keyed by OUR identifier, never by whatever the answer echoes back: the pin
   // has to be found again by the same derivation that looked it up.
+  const seenNetwork = typeof result.pin?.network === 'string' ? result.pin.network : '';
   const pin: PoolPin = {
     serviceId,
     poolRoot: String(result.pin?.poolRoot ?? result.info?.token ?? ''),
     poolPublicKey: seenKey,
+    ...(seenNetwork ? { network: seenNetwork } : {}),
   };
 
   // Option A: first contact is pinned automatically. The UI shows the
   // fingerprint; it does not ask a question the user cannot answer.
   if (!stored && pin.poolPublicKey) savePin(pin);
+  // A pin from before RPC 6 that just verified gains its genesis binding. Same
+  // key and root, so this narrows what it accepts and never widens it.
+  else if (stored && !stored.network && pin.network) savePin({ ...stored, network: pin.network });
 
   return {
     info: result.info as VerifiedPool['info'],
+    context: result.context,
     pin: stored ?? pin,
     serviceId,
     firstContact: !stored,

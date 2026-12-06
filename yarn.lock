@@ -680,17 +680,17 @@
   resolved "https://registry.npmjs.org/@msgpackr-extract/msgpackr-extract-linux-x64/-/msgpackr-extract-linux-x64-3.0.3.tgz"
   integrity sha512-cvwNfbP07pKUfq1uH+S6KJ7dT9K8WOE4ZiAcsrSes+UY55E/0jLYc+vq+DO7jlmqRb5zAggExKm0H7O/CBaesg==
 
-"@neuraiproject/neurai-assets@^1.8.4":
-  version "1.8.4"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-assets/-/neurai-assets-1.8.4.tgz"
-  integrity sha512-TdrNJFBBh1jmchAJGV4pk0w8XxYgY0cIXvoGHAF4Bj8w7KaNVYNiUDEwAjGLfi0r7gN0bpZtd4qXjBryhzWSVA==
+"@neuraiproject/neurai-assets@^1.8.5":
+  version "1.8.5"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-assets/-/neurai-assets-1.8.5.tgz"
+  integrity sha512-9mHMIprt2a8yTdL+YT7m2EVrNGOCOe7VV9RQdyX32hVs45HnrWraweZy+0hmLdkA0KdWhiGxFuyL3e1r9JwNVQ==
   dependencies:
-    "@neuraiproject/neurai-create-transaction" "^0.10.0"
+    "@neuraiproject/neurai-create-transaction" "^0.10.1"
 
-"@neuraiproject/neurai-create-transaction@^0.10.0":
-  version "0.10.0"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-create-transaction/-/neurai-create-transaction-0.10.0.tgz"
-  integrity sha512-9wxYpKDdr5o6VEIFeikbre4Orthzvut4ectReszjJQB5MzhRGwnTWmB1sY6iGCwDY8RF+YgU/fta58pJ5ej25Q==
+"@neuraiproject/neurai-create-transaction@^0.10.0", "@neuraiproject/neurai-create-transaction@^0.10.1":
+  version "0.10.1"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-create-transaction/-/neurai-create-transaction-0.10.1.tgz"
+  integrity sha512-Y8cGoAQteoBtFZoi4XmkQBAMZIcwRps5MmFA3Y/mgB+Zfx4RkI0Vwzg9LbeN1ILRN42ZnwSiJdKmWEFebFqENQ==
   dependencies:
     "@neuraiproject/neurai-key" "^5.0.3"
     "@noble/hashes" "^2.2.0"
@@ -698,31 +698,32 @@
     bs58 "^6.0.0"
     bs58check "^4.0.0"
 
-"@neuraiproject/neurai-depin-msg@^3.1.3":
-  version "3.1.3"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-depin-msg/-/neurai-depin-msg-3.1.3.tgz"
-  integrity sha512-0cmz4IQEJdUUhqDIx6Mm7D75Cd2jWEaNXpbb1D8yjRIFznebye1q/sWSBMD6CTop2IRY/8Dyu59e9iNDi64wBQ==
+"@neuraiproject/neurai-depin-msg@^5.0.0":
+  version "5.0.0"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-depin-msg/-/neurai-depin-msg-5.0.0.tgz"
+  integrity sha512-HXZL6Sdp04Mgez0IpybhJtCwYU5xhOpsXMDpRtfRVFGPkGgLm3A4q4V8u4gzOTr8JgseB7/JvEHhJonwMlc5yw==
   dependencies:
     "@noble/ciphers" "^1.3.0"
     "@noble/curves" "^1.9.7"
     "@noble/hashes" "^1.8.0"
+    lossless-json "^4.3.3"
 
 "@neuraiproject/neurai-history-list@^1.2.9":
   version "1.2.9"
   resolved "https://registry.npmjs.org/@neuraiproject/neurai-history-list/-/neurai-history-list-1.2.9.tgz"
   integrity sha512-Ka5LqdlETt3mnf1k+INswQ/82wgpozQU7X9vHNRkl/i+DQ6BcsC/ei1+XwkeWgETsWlOU52JMXCJorXVH1USgA==
 
-"@neuraiproject/neurai-jswallet@^0.18.2":
-  version "0.18.2"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-jswallet/-/neurai-jswallet-0.18.2.tgz"
-  integrity sha512-7ifT3KNF+To+e9vL6GIjLBhqg/SIFTHnYYVe+UCHTHB6VqGDIcYrm4YLe1zd9NnudtBpcyOmc4eTWmekcqhYWA==
+"@neuraiproject/neurai-jswallet@^0.19.0":
+  version "0.19.0"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-jswallet/-/neurai-jswallet-0.19.0.tgz"
+  integrity sha512-GDY0QdgrCi9/55y2daoL7k7YKuKqn+nRujKtNDS+EYAt2GjvJDM0V+RLj8c7yy7apIMXvaEGP1vXZa+zObXsRA==
   dependencies:
-    "@neuraiproject/neurai-assets" "^1.8.4"
-    "@neuraiproject/neurai-create-transaction" "^0.10.0"
+    "@neuraiproject/neurai-assets" "^1.8.5"
+    "@neuraiproject/neurai-create-transaction" "^0.10.1"
     "@neuraiproject/neurai-key" "^5.0.4"
-    "@neuraiproject/neurai-rpc" "^0.9.1"
-    "@neuraiproject/neurai-scripts" "^0.12.0"
-    "@neuraiproject/neurai-sign-transaction" "^3.5.0"
+    "@neuraiproject/neurai-rpc" "^0.10.0"
+    "@neuraiproject/neurai-scripts" "^0.13.0"
+    "@neuraiproject/neurai-sign-transaction" "^3.6.1"
 
 "@neuraiproject/neurai-key@^5.0.3", "@neuraiproject/neurai-key@^5.0.4":
   version "5.0.4"
@@ -746,36 +747,36 @@
     "@noble/secp256k1" "^3.0.0"
     "@scure/base" "^2.4.0"
 
-"@neuraiproject/neurai-privacy@^0.4.0":
-  version "0.4.0"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-privacy/-/neurai-privacy-0.4.0.tgz"
-  integrity sha512-r6vwLhIm0gkwl/YHKYTrKZPgf9mJ7yYPcJE9sSlT3d4hbukrU0CKvpAAQr5K3jBMkiKZISbi/xddUoXoOMOznQ==
+"@neuraiproject/neurai-privacy@^0.5.0":
+  version "0.5.0"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-privacy/-/neurai-privacy-0.5.0.tgz"
+  integrity sha512-a7ER2asF2vzwS8o96c21ewjdNWGWrR/qMuZmO3t2cG1Ii9w0ZyPaZKBPHG2OZ5HqXnA5fBViFQOhadh2RTvpmg==
 
-"@neuraiproject/neurai-rpc@^0.7.0 || ^0.8.0 || ^0.9.0", "@neuraiproject/neurai-rpc@^0.9.1":
-  version "0.9.1"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-rpc/-/neurai-rpc-0.9.1.tgz"
-  integrity sha512-WVaOLAY3dNp8mQSUWANj9e6xHqnVc92oRUuU52MUfVX9cLHT2oRJyU3SLDo+W3eGauXYYCz/z7y+2ayW3PNtBg==
+"@neuraiproject/neurai-rpc@^0.10.0":
+  version "0.10.0"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-rpc/-/neurai-rpc-0.10.0.tgz"
+  integrity sha512-1htxcEFqy6xSP6cv++uxTkIiRcKQbV1DAoIGsjwmPA+vrYaNb6Rcb1TdlMnvHciNlgUkpIpeqnRg6bUvIliGzQ==
   dependencies:
     lossless-json "^4.3.0"
 
-"@neuraiproject/neurai-scripts@^0.12.0":
-  version "0.12.0"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-scripts/-/neurai-scripts-0.12.0.tgz"
-  integrity sha512-munVY/UOpUhIOEa1ULSk1nTSt/Lh2MTsOUm1zolL8aZ+I4VekeogFrC0gH0jhQUv6Q/UdGSOup7cs7YgkGRSDA==
+"@neuraiproject/neurai-scripts@^0.13.0":
+  version "0.13.0"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-scripts/-/neurai-scripts-0.13.0.tgz"
+  integrity sha512-jGwm3ABWt0QY5s1N/PAvWj5c4w5AfpUi4UXYb6d5hAB++3vjNuycCjm9Z+MYmDsCJUNpjxcdQmkfpydQTYTs3Q==
   dependencies:
     "@neuraiproject/neurai-create-transaction" "^0.10.0"
     "@noble/hashes" "^2.4.0"
 
-"@neuraiproject/neurai-sign-transaction@^3.5.0":
-  version "3.5.0"
-  resolved "https://registry.npmjs.org/@neuraiproject/neurai-sign-transaction/-/neurai-sign-transaction-3.5.0.tgz"
-  integrity sha512-JQO2NUbr8LVABg6BVSCFjJagx7BfFoL9bOokyx/IDbe0Vy24Uk5nu/9orQCd60sUDxyO4tj1ECZW9A9oRRJ88w==
+"@neuraiproject/neurai-sign-transaction@^3.6.1":
+  version "3.6.1"
+  resolved "https://registry.npmjs.org/@neuraiproject/neurai-sign-transaction/-/neurai-sign-transaction-3.6.1.tgz"
+  integrity sha512-F545fF2/U9a9RkgNm1mUuIEKI/u3mO0boxOPpjzCwO+THFw8eUNknRGLREFyYCqV4MBZRmKf7uOz6VLeUR9YJQ==
   dependencies:
     "@bitcoinerlab/secp256k1" "1.2.0"
     "@neuraiproject/neurai-create-transaction" "^0.10.0"
-    "@neuraiproject/neurai-scripts" "^0.12.0"
+    "@neuraiproject/neurai-scripts" "^0.13.0"
     "@noble/post-quantum" "^0.6.0"
-    bitcoinjs-lib "7.0.1"
+    bitcoinjs-lib "7.0.5"
     buffer "^6.0.3"
     ecpair "3.0.1"
 
@@ -1979,7 +1980,7 @@ bfj@^7.0.2:
     hoopy "^0.1.4"
     tryer "^1.0.1"
 
-bip174@^3.0.0:
+bip174@^3.0.1:
   version "3.0.1"
   resolved "https://registry.npmjs.org/bip174/-/bip174-3.0.1.tgz"
   integrity sha512-avOnOoLOwdjw1MebWKh3bHqWOH558Q9VpqmRKUv2S63vjw0pnX7Y+yRihxIibgP55twhc7+YfC0IAH43IF5FqQ==
@@ -1994,18 +1995,18 @@ bip39@^3.1.0:
   dependencies:
     "@noble/hashes" "^1.2.0"
 
-bitcoinjs-lib@7.0.1:
-  version "7.0.1"
-  resolved "https://registry.npmjs.org/bitcoinjs-lib/-/bitcoinjs-lib-7.0.1.tgz"
-  integrity sha512-vwEmpL5Tpj0I0RBdNkcDMXePoaYSTeKY6mL6/l5esbnTs+jGdPDuLp4NY1hSh6Zk5wSgePygZ4Wx5JJao30Pww==
+bitcoinjs-lib@7.0.5:
+  version "7.0.5"
+  resolved "https://registry.npmjs.org/bitcoinjs-lib/-/bitcoinjs-lib-7.0.5.tgz"
+  integrity sha512-xH24P1ile3QtyChzX1ITitcgpfZgDzG986gy1glbGXFsvcSnRX0P6p4m3nuTQfJ+j97va8py0leEK7xG8oxMqQ==
   dependencies:
     "@noble/hashes" "^1.2.0"
     bech32 "^2.0.0"
-    bip174 "^3.0.0"
+    bip174 "^3.0.1"
     bs58check "^4.0.0"
-    uint8array-tools "^0.0.9"
+    uint8array-tools "^0.0.10"
     valibot "^1.2.0"
-    varuint-bitcoin "^2.0.0"
+    varuint-bitcoin "^2.0.1"
 
 bluebird@^3.5.5:
   version "3.7.2"
@@ -3402,10 +3403,10 @@ logplease@^1.2.15:
   resolved "https://registry.npmjs.org/logplease/-/logplease-1.2.15.tgz"
   integrity sha512-jLlHnlsPSJjpwUfcNyUxXCl33AYg2cHhIf9QhGL2T4iPT0XPB+xP1LRKFPgIg1M/sg9kAJvy94w9CzBNrfnstA==
 
-lossless-json@^4.3.0:
-  version "4.3.1"
-  resolved "https://registry.npmjs.org/lossless-json/-/lossless-json-4.3.1.tgz"
-  integrity sha512-SqD/Bg3ZfltBJ2Z14hJ/BihnvtV553WO4g9/ePtlp4lrnl9jF3AdIJt53A/Wkg/0Li+LMfxaBqgx1MiFZdQlpQ==
+lossless-json@^4.3.0, lossless-json@^4.3.3:
+  version "4.3.4"
+  resolved "https://registry.npmjs.org/lossless-json/-/lossless-json-4.3.4.tgz"
+  integrity sha512-zfmBtt+IgL7aiem9qNhAmW8/kZOVzA0Y219UNj/FN7p21hQ4ZOghT4y9FzxQAm/64e4wi4jR7lBXUXy2IrjaMA==
 
 lru-cache@^10.2.0, lru-cache@^10.4.3:
   version "10.4.3"
@@ -4265,11 +4266,6 @@ uint8array-tools@^0.0.8:
   resolved "https://registry.npmjs.org/uint8array-tools/-/uint8array-tools-0.0.8.tgz"
   integrity sha512-xS6+s8e0Xbx++5/0L+yyexukU7pz//Yg6IHg3BKhXotg1JcYtgxVcUctQ0HxLByiJzpAkNFawz1Nz5Xadzo82g==
 
-uint8array-tools@^0.0.9:
-  version "0.0.9"
-  resolved "https://registry.npmjs.org/uint8array-tools/-/uint8array-tools-0.0.9.tgz"
-  integrity sha512-9vqDWmoSXOoi+K14zNaf6LBV51Q8MayF0/IiQs3GlygIKUYtog603e6virExkjjFosfJUBI4LhbQK1iq8IG11A==
-
 undici-types@~7.19.0:
   version "7.19.2"
   resolved "https://registry.npmjs.org/undici-types/-/undici-types-7.19.2.tgz"
@@ -4340,12 +4336,12 @@ v8-to-istanbul@^9.0.1:
     "@types/istanbul-lib-coverage" "^2.0.1"
     convert-source-map "^2.0.0"
 
-valibot@^1.4.2:
+valibot@^1.2.0, valibot@^1.4.2:
   version "1.5.0"
   resolved "https://registry.npmjs.org/valibot/-/valibot-1.5.0.tgz"
   integrity sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ==
 
-varuint-bitcoin@^2.0.0, varuint-bitcoin@^2.0.1:
+varuint-bitcoin@^2.0.1:
   version "2.0.1"
   resolved "https://registry.npmjs.org/varuint-bitcoin/-/varuint-bitcoin-2.0.1.tgz"
   integrity sha512-TTl5qSPJ3FzjuTHo0Ex9WUE3jTxnUsQHR38vIDhHApoVstzJK4gE20WqmTWOT5oo7ilvOSNejXt4CJrfDcqm5A==

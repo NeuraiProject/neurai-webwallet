@@ -1,7 +1,7 @@
 /**
  * The seam between the wallet's RPC and the library's expected client.
  *
- * Deliberately thin. Every protocol-2 rule — verifying `poolsig` before
+ * Deliberately thin. Every RPC 6 rule — verifying the signed reply before
  * decoding, challenge chaining, binding public keys to addresses — lives in
  * `@neuraiproject/neurai-depin-msg`, which is validated against the node's own
  * test vectors. Re-implementing any of it here would create a second source of
@@ -18,7 +18,7 @@ export interface DepinRpc {
 
 /**
  * @param rpc - The wallet's RPC function
- * @returns An adapter usable as `{ rpc }` in every protocol-2 call
+ * @returns An adapter usable as `{ rpc }` in every RPC 6 call
  */
 export function createDepinRpc(rpc: WalletRpc): DepinRpc {
   if (typeof rpc !== 'function') {

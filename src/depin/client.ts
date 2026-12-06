@@ -1,6 +1,6 @@
 /**
- * The protocol-2 client: one place that owns the identity, the verified pool
- * and the ordering of operations.
+ * The RPC 6 client: one place that owns the identity, the verified pool, its
+ * live service context and the ordering of operations.
  *
  * ## Why operations are serialised
  *
@@ -12,6 +12,19 @@
  * refresh and an admin clear are three entry points to the same chain, so they
  * queue behind one another here rather than racing.
  *
+ * ## Why the context moves
+ *
+ * Every request is signed over the pool's service context — genesis, pool key,
+ * root, instance and membership revision. Membership changes whenever holders
+ * do, so the context the bootstrap returned goes stale on its own. Each verified
+ * reply carries the current one, and it is adopted. A verified
+ * `membership_stale` means a request was signed against an old revision: the
+ * nonces of that revision are dropped and the operation is rebuilt ONCE against
+ * the context the error carries (for a send that means re-resolving recipients,
+ * re-encrypting and re-signing). A node restart changes the instance; the relay
+ * answers `service_mismatch`, and the next operation bootstraps again under the
+ * existing pin.
+ *
  * ## Why there is a generation counter
  *
  * Changing chain, endpoint, identity or token invalidates everything in flight.
@@ -19,17 +32,17 @@
  * each reset bumps a generation and stale results are dropped.
  */
 import {
-  buildDepinMessage,
+  buildDepinMessageForPool,
+  callDepinRpc,
   clearDepinMessages,
   createSoftwareIdentity,
-  decodeDepinRecipients,
-  decodePlainReply,
-  verifyDepinReply,
-  type SenderIdentity,
-  buildDepinMessageForPool,
+  decodeDepinRecipientDirectory,
   receiveDepinMessages,
   requestDepinChallenge,
   submitDepinMessage,
+  type DepinRpcContext,
+  type DepinSequenceCursor,
+  type SenderIdentity,
 } from '@neuraiproject/neurai-depin-msg';
 
 import { depinNetworkFor } from './network';
@@ -43,9 +56,21 @@ const CHALLENGE_TTL_S = 30;
 const CHAINED_TTL_S = 300;
 /** A hostile or broken pool can keep saying `has_more`; this bounds one poll. */
 const MAX_PAGES_PER_POLL = 20;
+/** One rebuild against refreshed membership. A second stale answer is surfaced. */
+const MAX_STALE_RETRIES = 1;
+/**
+ * Directory size asked for when listing contacts: the protocol's ceiling, not
+ * the per-message recipient limit, so a group larger than one message can carry
+ * still lists everyone a private message can reach.
+ */
+const MAX_DIRECTORY_RESULTS = 10_000;
 
 interface ChallengeState {
   challenge: string;
+  /** A nonce is bound to the token it was issued for… */
+  token: string;
+  /** …and to the membership revision; a new revision invalidates it. */
+  revision: string;
   expiresAtMs: number;
 }
 
@@ -112,6 +137,49 @@ export class DepinPoolProtocolError extends Error {
   }
 }
 
+/**
+ * The fresh context a verified `membership_stale` carries, or null.
+ *
+ * Only the library's `DepinRpcError` has both `depinError` and `context`, and
+ * it only raises one for an error inside a reply whose signature verified. A
+ * transport error that merely mentions the code is not trusted to move the
+ * context.
+ */
+function staleMembershipContext(err: unknown): DepinRpcContext | null {
+  const candidate = err as { depinError?: unknown; context?: unknown } | null;
+  if (candidate?.depinError !== 'membership_stale') return null;
+  const context = candidate.context as Partial<DepinRpcContext> | undefined;
+  return context && typeof context === 'object' && typeof context.membership_revision === 'string'
+    ? (context as DepinRpcContext)
+    : null;
+}
+
+/**
+ * Whether the endpoint no longer serves the pool instance we signed for — a
+ * node restart. Reported by the relay as a transport error, so the code can sit
+ * at different depths depending on how the HTTP layer wrapped it.
+ */
+function isServiceMismatch(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  const visit = (value: unknown, depth: number): boolean => {
+    if (!value || typeof value !== 'object' || depth > 4 || seen.has(value)) return false;
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    const data = record.data as Record<string, unknown> | undefined;
+    if (data?.depin_error === 'service_mismatch' || record.depinError === 'service_mismatch') return true;
+    return ['error', 'cause', 'originalError'].some((key) => visit(record[key], depth + 1));
+  };
+  if (visit(err, 0)) return true;
+  return /service_mismatch/.test(String((err as Error)?.message ?? (err as { description?: unknown })?.description ?? ''));
+}
+
+/** Sequence values may be bigint on the wire; compare them without rounding. */
+function cursorAdvanced(before: DepinSequenceCursor | null, after: DepinSequenceCursor | null): boolean {
+  if (!after) return false;
+  if (!before) return true;
+  return BigInt(String(after.after_seq)) > BigInt(String(before.after_seq));
+}
+
 export interface DepinClientOptions {
   rpc: WalletRpc;
   chain: string;
@@ -129,7 +197,14 @@ export function createDepinClient(options: DepinClientOptions) {
   type ChatIdentity = SenderIdentity & { network: 'mainnet' | 'test' };
   let identityPromise: Promise<ChatIdentity> | null = null;
   let poolPromise: Promise<VerifiedPool> | null = null;
+  /** The live service context. Starts at the bootstrap's and follows every verified reply. */
+  let context: DepinRpcContext | null = null;
   let challenge: ChallengeState | null = null;
+  /**
+   * Where the current channel's read stopped. Kept across polls so each poll
+   * downloads only what is new; bound to the token it was issued for.
+   */
+  let cursor: { token: string; value: DepinSequenceCursor } | null = null;
   /** Tail of the operation queue; every call chains onto it. */
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -157,7 +232,14 @@ export function createDepinClient(options: DepinClientOptions) {
 
   function pool(): Promise<VerifiedPool> {
     if (!poolPromise) {
-      poolPromise = getVerifiedPool({ rpc: options.rpc, chain: options.chain, url: options.url, network }).catch(
+      poolPromise = getVerifiedPool({ rpc: options.rpc, chain: options.chain, url: options.url, network }).then(
+        (verified) => {
+          // A new instance may have started a new stream: restart pagination.
+          // Nothing is lost — the hook deduplicates by message hash.
+          if (context && context.instance_id !== verified.context.instance_id) cursor = null;
+          context = verified.context;
+          return verified;
+        },
         (err) => {
           // Do not cache a failure: the next attempt must ask again rather than
           // repeat a stale error forever.
@@ -169,130 +251,148 @@ export function createDepinClient(options: DepinClientOptions) {
     return poolPromise;
   }
 
-  function usableChallenge(nowMs: number): ChallengeState | null {
-    if (!challenge) return null;
-    return nowMs + EXPIRY_MARGIN_MS < challenge.expiresAtMs ? challenge : null;
-  }
-
-  async function ensureChallenge(token: string, poolPublicKey: string, nowMs: number): Promise<string> {
-    const reusable = usableChallenge(nowMs);
-    if (reusable) return reusable.challenge;
-
-    const id = await identity();
-    const issued = (await requestDepinChallenge({
-      rpc,
-      identity: id,
-      token,
-      poolPublicKey,
-      type: 'receive',
-    })) as { challenge: string; expiresIn?: number | null };
-
-    // The authenticated reply carries the lifetime; the protocol default is a
-    // fallback for when it does not, never the primary source.
-    const ttl = typeof issued.expiresIn === 'number' ? issued.expiresIn : CHALLENGE_TTL_S;
-    challenge = { challenge: issued.challenge, expiresAtMs: nowMs + ttl * 1000 };
-    return challenge.challenge;
+  /** Adopts the context a verified reply was served under. */
+  function adopt(next: DepinRpcContext | null | undefined): void {
+    if (next && typeof next === 'object' && typeof next.membership_revision === 'string') context = next;
   }
 
   /**
-   * Reads one page.
-   *
-   * @throws If the pool claims more pages but gives nothing to advance with.
+   * Runs an operation against the current context, rebuilding it once if the
+   * pool answers that membership moved underneath it.
    */
-  async function receivePage(params: {
-    token: string;
-    afterHash?: string;
-    limit?: number;
-    nowMs?: number;
-  }): Promise<DepinReceivePage> {
-    const now = params.nowMs ?? Date.now();
-    const verified = await pool();
-    const poolPublicKey = verified.info.depinpoolpkey;
-    const id = await identity();
-
-    let current: string;
-    try {
-      current = await ensureChallenge(params.token, poolPublicKey, now);
-    } catch (err) {
-      challenge = null;
-      throw err;
-    }
-
-    let page;
-    try {
-      page = await receiveDepinMessages({
-        rpc,
-        identity: id,
-        token: params.token,
-        challenge: current,
-        poolPublicKey,
-        network,
-        ...(params.afterHash ? { afterHash: params.afterHash } : {}),
-        ...(params.limit ? { limit: params.limit } : {}),
-      });
-    } catch (err) {
-      // Never carry a nonce through a failure: the node may already have spent
-      // it, and a rejected reuse fails the same way every time — the channel
-      // would stall for good instead of recovering on the next poll.
-      challenge = null;
-      throw err;
-    }
-
-    challenge = page.nextChallenge
-      ? {
-          challenge: page.nextChallenge,
-          expiresAtMs:
-            now + (typeof page.nextExpiresIn === 'number' ? page.nextExpiresIn : CHAINED_TTL_S) * 1000,
+  async function withMembership<T>(work: (verified: VerifiedPool, ctx: DepinRpcContext) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const verified = await pool();
+      const ctx = context ?? verified.context;
+      try {
+        return await work(verified, ctx);
+      } catch (err) {
+        const fresh = staleMembershipContext(err);
+        if (fresh) {
+          adopt(fresh);
+          // Every nonce of the old revision is void.
+          challenge = null;
+          if (attempt < MAX_STALE_RETRIES) continue;
+        } else if (isServiceMismatch(err)) {
+          // The node restarted: bootstrap again, under the same pin, next time.
+          poolPromise = null;
+          challenge = null;
         }
-      : null;
+        throw err;
+      }
+    }
+  }
 
-    const entries = (page.messages ?? []) as unknown as Array<Record<string, unknown>>;
-    return { entries, readable: readableMessages(entries), hasMore: Boolean(page.hasMore) };
+  function usableChallenge(token: string, ctx: DepinRpcContext, nowMs: number): string | null {
+    if (!challenge) return null;
+    if (challenge.token !== token || challenge.revision !== ctx.membership_revision) return null;
+    return nowMs + EXPIRY_MARGIN_MS < challenge.expiresAtMs ? challenge.challenge : null;
+  }
+
+  /**
+   * Reads one page from the channel's cursor.
+   *
+   * @returns The page, plus the cursors before and after it so the caller can
+   *   tell whether the pool actually moved.
+   */
+  function receivePage(params: { token: string; limit?: number }): Promise<
+    DepinReceivePage & { before: DepinSequenceCursor | null; after: DepinSequenceCursor | null }
+  > {
+    return withMembership(async (_verified, startCtx) => {
+      const now = Date.now();
+      const id = await identity();
+      let ctx = startCtx;
+
+      let current = usableChallenge(params.token, ctx, now);
+      if (!current) {
+        try {
+          const issued = await requestDepinChallenge({ rpc, context: ctx, identity: id, token: params.token, type: 'receive' });
+          adopt(issued.context);
+          ctx = issued.context ?? ctx;
+          current = issued.challenge;
+        } catch (err) {
+          challenge = null;
+          throw err;
+        }
+      }
+
+      const before = cursor && cursor.token === params.token ? cursor.value : null;
+      let page;
+      try {
+        page = await receiveDepinMessages({
+          rpc,
+          context: ctx,
+          identity: id,
+          token: params.token,
+          challenge: current,
+          network,
+          cursor: before,
+          ...(params.limit ? { limit: params.limit } : {}),
+        });
+      } catch (err) {
+        // Never carry a nonce through a failure: the node may already have spent
+        // it, and a rejected reuse fails the same way every time — the channel
+        // would stall for good instead of recovering on the next poll.
+        challenge = null;
+        throw err;
+      }
+
+      adopt(page.context);
+      const servedCtx = page.context ?? ctx;
+      const after = page.cursor ?? before;
+      if (after) cursor = { token: params.token, value: after };
+
+      challenge = page.nextChallenge
+        ? {
+            challenge: page.nextChallenge,
+            token: params.token,
+            revision: servedCtx.membership_revision,
+            expiresAtMs:
+              now + (typeof page.nextExpiresIn === 'number' ? page.nextExpiresIn : CHAINED_TTL_S) * 1000,
+          }
+        : null;
+
+      const entries = (page.messages ?? []) as unknown as Array<Record<string, unknown>>;
+      return { entries, readable: readableMessages(entries), hasMore: Boolean(page.hasMore), before, after };
+    });
   }
 
   /**
    * The token's holders with their public keys, verified.
    *
-   * Runs the library's own pipeline for the recipient list, composed from its
-   * published pieces: verify the `poolsig`, decode only what the verifier
-   * branded, then hand the body to `decodeDepinRecipients` — which throws if the
+   * The directory reply is verified against the pool key and our own request
+   * before anything is read, then `decodeDepinRecipientDirectory` throws if the
    * list is truncated, if the token or root do not match, or if ANY public key
-   * does not hash to the address it is offered for.
-   *
-   * Only once that returns are the `{address, pubkey}` pairs read from the same
-   * body, so they are not the server's word but what the library just finished
-   * checking. `resolveDepinRecipients` does exactly this yet surfaces the keys
-   * without their addresses, which is why the pipeline is assembled here.
+   * does not hash to the address it is offered for. Only what it returns is
+   * surfaced, so the pairs are not the server's word but what the library just
+   * finished checking.
    */
-  async function verifiedRecipients(
-    token: string,
-    senderPubKey: string,
-    verified: VerifiedPool,
-  ): Promise<VerifiedRecipient[]> {
-    const poolRoot = verified.info.token;
-    const maxRecipients = verified.info.maxrecipients;
-
-    // One above the limit, so "at the limit" and "over it" stay distinct.
-    const reply = await options.rpc('depingetancestorrecipients', [token, maxRecipients + 1, poolRoot]);
-    const branded = verifyDepinReply({
-      reply,
-      method: 'depingetancestorrecipients',
-      token,
-      poolPublicKey: verified.info.depinpoolpkey,
+  function verifiedRecipients(token: string): Promise<VerifiedRecipient[]> {
+    return withMembership(async (verified, ctx) => {
+      const poolRoot = verified.info.token;
+      const result = await callDepinRpc({
+        rpc,
+        context: ctx,
+        method: 'depingetancestorrecipients',
+        token,
+        args: { max_results: MAX_DIRECTORY_RESULTS, stop_at: poolRoot },
+      });
+      adopt(result.context);
+      const directory = await decodeDepinRecipientDirectory(result.body, { token, poolRoot, network });
+      return directory.map((entry) => ({
+        address: entry.address,
+        pubkey:
+          typeof entry.publicKey === 'string'
+            ? entry.publicKey
+            : Array.from(entry.publicKey, (b) => b.toString(16).padStart(2, '0')).join(''),
+      }));
     });
-    const body = decodePlainReply(branded) as { recipients?: Array<{ address?: unknown; pubkey?: unknown }> };
+  }
 
-    // Throws on truncation, scope mismatch or a key that does not belong to its
-    // address. Nothing below runs unless it passed.
-    await decodeDepinRecipients(body, { token, poolRoot, maxRecipients, senderPubKey, network });
-
-    const pairs: VerifiedRecipient[] = [];
-    for (const entry of body.recipients ?? []) {
-      if (typeof entry?.address === 'string' && typeof entry?.pubkey === 'string') {
-        pairs.push({ address: entry.address, pubkey: entry.pubkey });
-      }
-    }
-    return pairs;
+  /** The pool's plaintext limit, when it advertises a usable one. */
+  function messageLimit(verified: VerifiedPool): { maxMessageBytes?: number } {
+    const limit = verified.info.maxmessagesize;
+    return Number.isInteger(limit) && limit > 0 ? { maxMessageBytes: limit } : {};
   }
 
   return {
@@ -301,27 +401,30 @@ export function createDepinClient(options: DepinClientOptions) {
     },
 
     /**
-     * Invalidates everything: identity, pool, challenge and anything in flight.
-     * For a change of endpoint or identity.
+     * Invalidates everything: identity, pool, context, challenge, cursor and
+     * anything in flight. For a change of endpoint or identity.
      */
     reset(): void {
       generation += 1;
       identityPromise = null;
       poolPromise = null;
+      context = null;
       challenge = null;
+      cursor = null;
     },
 
     /**
      * Drops only what belongs to the current channel.
      *
-     * A challenge is bound to token and address, so switching token invalidates
-     * it. The identity and the verified pool are properties of the endpoint and
-     * survive: re-fetching the pool on every channel change would leave the
-     * asset picker — which needs the pool to judge scope — waiting again each
-     * time the user looks at a different token.
+     * A challenge and a read cursor are bound to the token, so switching token
+     * invalidates them. The identity and the verified pool are properties of the
+     * endpoint and survive: re-fetching the pool on every channel change would
+     * leave the asset picker — which needs the pool to judge scope — waiting
+     * again each time the user looks at a different token.
      */
     resetChannel(): void {
       challenge = null;
+      cursor = null;
     },
 
     pool: () => enqueue(() => pool()),
@@ -329,26 +432,21 @@ export function createDepinClient(options: DepinClientOptions) {
     identity: () => enqueue(() => identity()),
 
     /**
-     * Walks every page of a poll.
+     * Walks every page the pool has beyond the channel's cursor.
      *
-     * The cursor advances with the last entry the page RETURNED, not the last
-     * one shown: in a group most messages are addressed to other holders and
-     * arrive verified but unreadable, and advancing only on what is displayed
-     * would re-download that traffic on every poll, forever.
+     * The cursor is the pool's admission sequence, which advances over every
+     * entry — including group traffic addressed to other holders, verified but
+     * unreadable here — so that traffic is never downloaded twice. It survives
+     * between polls: each poll reads only what arrived since the last one.
      */
     receiveAll(params: { token: string; limit?: number }): Promise<DepinReceivePage> {
       return enqueue(async () => {
         const entries: Array<Record<string, unknown>> = [];
         const readable: DepinPlainMessage[] = [];
-        let cursor = '';
         let hasMore = false;
 
         for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
-          const result = await receivePage({
-            token: params.token,
-            ...(cursor ? { afterHash: cursor } : {}),
-            ...(params.limit ? { limit: params.limit } : {}),
-          });
+          const result = await receivePage(params);
           entries.push(...result.entries);
           readable.push(...result.readable);
           hasMore = result.hasMore;
@@ -356,19 +454,12 @@ export function createDepinClient(options: DepinClientOptions) {
           if (!result.hasMore) break;
 
           // `has_more` is the server's word, so it cannot be the only stopping
-          // condition. Anything that would not advance ends the loop loudly.
-          if (result.entries.length === 0) {
-            throw new DepinPoolProtocolError('The DePIN server reports more messages but returned an empty page.');
+          // condition. A page that does not move the cursor ends the loop loudly.
+          if (!cursorAdvanced(result.before, result.after)) {
+            throw new DepinPoolProtocolError(
+              'The DePIN server reports more messages but its cursor did not move: it is repeating the same page.',
+            );
           }
-          const last = result.entries[result.entries.length - 1];
-          const next = typeof last?.hash === 'string' ? last.hash : '';
-          if (!next) {
-            throw new DepinPoolProtocolError('The DePIN server reports more messages but gave no cursor to continue.');
-          }
-          if (next === cursor) {
-            throw new DepinPoolProtocolError('The DePIN server is repeating the same page.');
-          }
-          cursor = next;
         }
 
         return { entries, readable, hasMore };
@@ -383,89 +474,69 @@ export function createDepinClient(options: DepinClientOptions) {
      * old `getpubkey` path did not have, and the reason this path exists.
      */
     send(params: { token: string; message: string; timestamp: number }): Promise<DepinSendResult> {
-      return enqueue(async () => {
-        const verified = await pool();
-        const id = await identity();
+      return enqueue(() =>
+        withMembership(async (verified, ctx) => {
+          const id = await identity();
 
-        const built = (await buildDepinMessageForPool({
-          rpc,
-          token: params.token,
-          poolRoot: verified.info.token,
-          maxRecipients: verified.info.maxrecipients,
-          poolPublicKey: verified.info.depinpoolpkey,
-          network,
-          identity: id,
-          message: params.message,
-          timestamp: params.timestamp,
-          messageType: 'group',
-        })) as {
-          hex: string;
-          messageHash: string;
-          recipientCount?: number;
-          resolution?: {
-            skipped?: {
-              noPubKeyComplete?: boolean | null;
-              restrictedComplete?: boolean | null;
-            };
-          };
-        };
+          const built = await buildDepinMessageForPool({
+            rpc,
+            context: ctx,
+            identity: id,
+            network,
+            token: params.token,
+            poolRoot: verified.info.token,
+            maxRecipients: verified.info.maxrecipients,
+            ...messageLimit(verified),
+            message: params.message,
+            timestamp: params.timestamp,
+            messageType: 'group',
+          });
+          adopt(built.context);
 
-        // The library refuses a truncated list. It only REPORTS the skip
-        // accounting, and an incomplete count is just as unusable: it means the
-        // pool left holders out and cannot say how many. That is not a smaller
-        // group, it is an unknown one. `null` counts as incomplete — an absence
-        // of information is not permission to send.
-        const skipped = built.resolution?.skipped;
-        if (skipped && (skipped.noPubKeyComplete !== true || skipped.restrictedComplete !== true)) {
-          throw new DepinPoolProtocolError(
-            'The DePIN server could not account for every holder of this token, so some would silently miss the message. Nothing was sent.',
-          );
-        }
+          // The library refuses a truncated list. It only REPORTS the skip
+          // accounting, and an incomplete count is just as unusable: it means the
+          // pool left holders out and cannot say how many. That is not a smaller
+          // group, it is an unknown one. `null` counts as incomplete — an absence
+          // of information is not permission to send.
+          const skipped = built.resolution?.skipped;
+          if (skipped && (skipped.noPubKeyComplete !== true || skipped.restrictedComplete !== true)) {
+            throw new DepinPoolProtocolError(
+              'The DePIN server could not account for every holder of this token, so some would silently miss the message. Nothing was sent.',
+            );
+          }
 
-        const receipt = (await submitDepinMessage({
-          rpc,
-          identity: id,
-          messageHex: built.hex,
-          poolPublicKey: verified.info.depinpoolpkey,
-        })) as { messageHash?: string } | string;
+          const receipt = await submitDepinMessage({
+            rpc,
+            context: built.context ?? ctx,
+            identity: id,
+            messageHex: built.hex,
+          });
+          adopt(receipt.context);
 
-        const messageHash =
-          typeof receipt === 'object' && receipt?.messageHash ? receipt.messageHash : built.messageHash;
-        return { messageHash, recipientCount: built.recipientCount ?? 0 };
-      });
+          return { messageHash: receipt.hash || built.messageHash, recipientCount: built.recipientCount ?? 0 };
+        }),
+      );
     },
 
     /** The token's holders with verified public keys. See `verifiedRecipients`. */
     recipients(token: string): Promise<VerifiedRecipient[]> {
-      return enqueue(async () => {
-        const verified = await pool();
-        const id = await identity();
-        return verifiedRecipients(token, id.publicKey, verified);
-      });
+      return enqueue(() => verifiedRecipients(token));
     },
 
     /**
      * Pool statistics, through their signed envelope.
      *
-     * Protocol 2 wrapped this reply too: it arrives as `{ body, poolsig }` and
-     * reading a field straight off it yields `undefined`. The library has no
-     * flow of its own for this call, so the envelope is verified here with the
-     * same primitives its flows use. The signature binds the pool ROOT token —
-     * established against the live testnet node, which does not verify unbound
-     * — and only a value branded by the verifier can be decoded.
+     * A public call: signed by the pool, bound to our request and to the pool
+     * root, and only read after the library verified it.
      */
     poolStats(): Promise<Record<string, unknown>> {
-      return enqueue(async () => {
-        const verified = await pool();
-        const reply = await options.rpc('depinpoolstats', []);
-        const branded = verifyDepinReply({
-          reply,
-          method: 'depinpoolstats',
-          token: verified.info.token,
-          poolPublicKey: verified.info.depinpoolpkey,
-        });
-        return (decodePlainReply(branded) ?? {}) as Record<string, unknown>;
-      });
+      return enqueue(() =>
+        withMembership(async (verified, ctx) => {
+          const result = await callDepinRpc({ rpc, context: ctx, method: 'depinpoolstats', token: verified.info.token });
+          adopt(result.context);
+          return (result.body ?? {}) as Record<string, unknown>;
+        }),
+      );
     },
 
     /**
@@ -473,14 +544,14 @@ export function createDepinClient(options: DepinClientOptions) {
      *
      * The node's wire format distinguishes the two kinds with a byte —
      * `0x01` private, `0x02` group, surfaced as `message_type` — and a private
-     * message is encrypted to exactly two keys: the recipient's and the
-     * sender's. `buildDepinMessage` adds the sender's itself (deduplicated by
-     * curve point), so only the recipient's is passed in.
+     * message is encrypted to exactly two identities: the recipient's and the
+     * sender's, which the library always adds.
      *
-     * The address is resolved to a key HERE rather than accepted from the UI:
-     * the key has to be one the library verified against that address, and a
-     * caller passing a key would be exactly the substitution the verification
-     * exists to prevent.
+     * The address is resolved to a key by the library from the verified
+     * directory (`selectedAddresses`), never accepted from the UI: a caller
+     * passing a key would be exactly the substitution the verification exists
+     * to prevent. Because only the selection is encrypted to, this works even
+     * when the whole group is larger than one message can carry.
      */
     sendPrivate(params: {
       token: string;
@@ -488,39 +559,47 @@ export function createDepinClient(options: DepinClientOptions) {
       message: string;
       timestamp: number;
     }): Promise<DepinSendResult> {
-      return enqueue(async () => {
-        const verified = await pool();
-        const id = await identity();
-        const pairs = await verifiedRecipients(params.token, id.publicKey, verified);
-        const match = pairs.find((entry) => entry.address === params.toAddress);
-        if (!match) {
-          throw new DepinPoolProtocolError(
-            'That address is not a holder of this token with a published public key, so nothing can be encrypted to it.',
-          );
-        }
+      return enqueue(() =>
+        withMembership(async (verified, ctx) => {
+          const id = await identity();
 
-        const built = await buildDepinMessage({
-          token: params.token,
-          senderAddress: id.address,
-          senderPubKey: id.publicKey,
-          privateKey: options.wif,
-          timestamp: params.timestamp,
-          message: params.message,
-          recipientPubKeys: [match.pubkey],
-          messageType: 'private',
-        });
+          let built;
+          try {
+            built = await buildDepinMessageForPool({
+              rpc,
+              context: ctx,
+              identity: id,
+              network,
+              token: params.token,
+              poolRoot: verified.info.token,
+              maxRecipients: verified.info.maxrecipients,
+              ...messageLimit(verified),
+              selectedAddresses: [params.toAddress],
+              message: params.message,
+              timestamp: params.timestamp,
+              messageType: 'private',
+            });
+          } catch (err) {
+            if (/not an eligible recipient/i.test(String((err as Error)?.message ?? ''))) {
+              throw new DepinPoolProtocolError(
+                'That address is not a holder of this token with a published public key, so nothing can be encrypted to it.',
+              );
+            }
+            throw err;
+          }
+          adopt(built.context);
 
-        const receipt = (await submitDepinMessage({
-          rpc,
-          identity: id,
-          messageHex: built.hex,
-          poolPublicKey: verified.info.depinpoolpkey,
-        })) as { messageHash?: string } | string;
+          const receipt = await submitDepinMessage({
+            rpc,
+            context: built.context ?? ctx,
+            identity: id,
+            messageHex: built.hex,
+          });
+          adopt(receipt.context);
 
-        const messageHash =
-          typeof receipt === 'object' && receipt?.messageHash ? receipt.messageHash : built.messageHash;
-        return { messageHash, recipientCount: built.recipientCount ?? 2 };
-      });
+          return { messageHash: receipt.hash || built.messageHash, recipientCount: built.recipientCount ?? 2 };
+        }),
+      );
     },
 
     /**
@@ -529,29 +608,34 @@ export function createDepinClient(options: DepinClientOptions) {
      * decided.
      */
     clear(params: { scope?: string; mode?: 'all' | number } = {}): Promise<unknown> {
-      return enqueue(async () => {
-        const verified = await pool();
-        const id = await identity();
+      return enqueue(() =>
+        withMembership(async (verified, ctx) => {
+          const id = await identity();
+          const scope = params.scope ?? '';
 
-        // A receive nonce must never be reused here: this asks for its own.
-        const issued = (await requestDepinChallenge({
-          rpc,
-          identity: id,
-          token: verified.info.token,
-          poolPublicKey: verified.info.depinpoolpkey,
-          type: 'admin',
-        })) as { challenge: string };
+          // A receive nonce must never be reused here: this asks for its own,
+          // for the same token the clear is signed over.
+          const issued = await requestDepinChallenge({
+            rpc,
+            context: ctx,
+            identity: id,
+            token: scope || verified.info.token,
+            type: 'admin',
+          });
+          adopt(issued.context);
 
-        return clearDepinMessages({
-          rpc,
-          identity: id,
-          scope: params.scope ?? '',
-          poolRoot: verified.info.token,
-          challenge: issued.challenge,
-          poolPublicKey: verified.info.depinpoolpkey,
-          ...(params.mode !== undefined ? { mode: params.mode } : {}),
-        });
-      });
+          const result = await clearDepinMessages({
+            rpc,
+            context: issued.context ?? ctx,
+            identity: id,
+            scope,
+            challenge: issued.challenge,
+            ...(params.mode !== undefined ? { mode: params.mode } : {}),
+          });
+          adopt(result.context);
+          return result;
+        }),
+      );
     },
   };
 }
