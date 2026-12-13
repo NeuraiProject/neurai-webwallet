@@ -48,10 +48,10 @@ describe("Chat entry point", () => {
     expect(html).not.toContain('href="#"');
   });
 
-  it("is closed on post-quantum wallets, for a different stated reason", () => {
+  it("allows strict PQ testnet wallets to discover a PQ pool", () => {
     const html = renderChatEntry("xna-pq-strict-test");
 
-    expect(html).toContain("post-quantum");
+    expect(html).toContain('href="#"');
     expect(html).not.toContain("mainnet");
   });
 

@@ -67,3 +67,9 @@ describe("toMessage", () => {
     expect(msg.message).toBe("@todos hola");
   });
 });
+
+it("routes a sent private message to a strict PQ address", () => {
+  const address = "tpq1zh382jt8h3umy9hfj23x8p3cmdtk25thzxguvjdrng4h38fp9y89s8gyna5";
+  expect(toMessage(entry({ sender: ME, messageType: "private", plaintext: `@${address} hola` }), ME))
+    .toMatchObject({ contactAddress: address, message: "hola" });
+});

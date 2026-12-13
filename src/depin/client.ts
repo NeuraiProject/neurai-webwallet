@@ -1,5 +1,5 @@
 /**
- * The RPC 6 client: one place that owns the identity, the verified pool, its
+ * The DePIN client: one place that owns the identity, the verified pool, its
  * live service context and the ordering of operations.
  *
  * ## Why operations are serialised
@@ -37,14 +37,16 @@ import {
   clearDepinMessages,
   createSoftwareIdentity,
   decodeDepinRecipientDirectory,
+  decodeDepinRecipientDirectoryPQ,
   receiveDepinMessages,
   requestDepinChallenge,
   submitDepinMessage,
-  type DepinRpcContext,
+  type AnyDepinRpcContext,
   type DepinSequenceCursor,
   type SenderIdentity,
 } from '@neuraiproject/neurai-depin-msg';
 
+import type { DepinChatIdentity } from '../utils/depinChatIdentity';
 import { depinNetworkFor } from './network';
 import { getVerifiedPool, type VerifiedPool } from './poolTrust';
 import { createDepinRpc, type WalletRpc } from './rpc';
@@ -125,10 +127,7 @@ export function readableMessages(entries: Array<Record<string, unknown>>): Depin
 }
 
 /** One holder of the token, with a public key that has been verified against it. */
-export interface VerifiedRecipient {
-  address: string;
-  pubkey: string;
-}
+export type VerifiedRecipient = { address: string; pubkey: string } | { address: string; keyId: string };
 
 export class DepinPoolProtocolError extends Error {
   constructor(message: string) {
@@ -145,12 +144,12 @@ export class DepinPoolProtocolError extends Error {
  * transport error that merely mentions the code is not trusted to move the
  * context.
  */
-function staleMembershipContext(err: unknown): DepinRpcContext | null {
+function staleMembershipContext(err: unknown): AnyDepinRpcContext | null {
   const candidate = err as { depinError?: unknown; context?: unknown } | null;
   if (candidate?.depinError !== 'membership_stale') return null;
-  const context = candidate.context as Partial<DepinRpcContext> | undefined;
+  const context = candidate.context as Partial<AnyDepinRpcContext> | undefined;
   return context && typeof context === 'object' && typeof context.membership_revision === 'string'
-    ? (context as DepinRpcContext)
+    ? (context as AnyDepinRpcContext)
     : null;
 }
 
@@ -186,7 +185,8 @@ export interface DepinClientOptions {
   /** The RPC URL actually in use, propagated from where it is chosen. */
   url: string;
   /** WIF of the DePIN chat identity (BIP44 account 100). Never persisted. */
-  wif: string;
+  wif?: string;
+  openReader?: DepinChatIdentity['openReader'];
 }
 
 export function createDepinClient(options: DepinClientOptions) {
@@ -194,11 +194,11 @@ export function createDepinClient(options: DepinClientOptions) {
   const rpc = createDepinRpc(options.rpc);
 
   let generation = 0;
-  type ChatIdentity = SenderIdentity & { network: 'mainnet' | 'test' };
+  type ChatIdentity = SenderIdentity | Awaited<ReturnType<DepinChatIdentity['openReader']>>;
   let identityPromise: Promise<ChatIdentity> | null = null;
   let poolPromise: Promise<VerifiedPool> | null = null;
   /** The live service context. Starts at the bootstrap's and follows every verified reply. */
-  let context: DepinRpcContext | null = null;
+  let context: AnyDepinRpcContext | null = null;
   let challenge: ChallengeState | null = null;
   /**
    * Where the current channel's read stopped. Kept across polls so each poll
@@ -223,9 +223,16 @@ export function createDepinClient(options: DepinClientOptions) {
     return run;
   }
 
-  function identity(): Promise<ChatIdentity> {
+  async function identity(): Promise<ChatIdentity> {
+    const verified = await pool();
     if (!identityPromise) {
-      identityPromise = createSoftwareIdentity({ privateKey: options.wif, network });
+      if (verified.pin.protocol === 7) {
+        if (!options.openReader) throw new DepinPoolProtocolError('A PQ pool requires the wallet recovery words.');
+        identityPromise = options.openReader();
+      } else {
+        if (!options.wif) throw new DepinPoolProtocolError('Strict PQ addresses require a DePIN RPC 7 pool.');
+        identityPromise = createSoftwareIdentity({ privateKey: options.wif, network });
+      }
     }
     return identityPromise;
   }
@@ -252,7 +259,7 @@ export function createDepinClient(options: DepinClientOptions) {
   }
 
   /** Adopts the context a verified reply was served under. */
-  function adopt(next: DepinRpcContext | null | undefined): void {
+  function adopt(next: AnyDepinRpcContext | null | undefined): void {
     if (next && typeof next === 'object' && typeof next.membership_revision === 'string') context = next;
   }
 
@@ -260,7 +267,7 @@ export function createDepinClient(options: DepinClientOptions) {
    * Runs an operation against the current context, rebuilding it once if the
    * pool answers that membership moved underneath it.
    */
-  async function withMembership<T>(work: (verified: VerifiedPool, ctx: DepinRpcContext) => Promise<T>): Promise<T> {
+  async function withMembership<T>(work: (verified: VerifiedPool, ctx: AnyDepinRpcContext) => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const verified = await pool();
       const ctx = context ?? verified.context;
@@ -276,6 +283,7 @@ export function createDepinClient(options: DepinClientOptions) {
         } else if (isServiceMismatch(err)) {
           // The node restarted: bootstrap again, under the same pin, next time.
           poolPromise = null;
+          identityPromise = null;
           challenge = null;
         }
         throw err;
@@ -283,7 +291,7 @@ export function createDepinClient(options: DepinClientOptions) {
     }
   }
 
-  function usableChallenge(token: string, ctx: DepinRpcContext, nowMs: number): string | null {
+  function usableChallenge(token: string, ctx: AnyDepinRpcContext, nowMs: number): string | null {
     if (!challenge) return null;
     if (challenge.token !== token || challenge.revision !== ctx.membership_revision) return null;
     return nowMs + EXPIRY_MARGIN_MS < challenge.expiresAtMs ? challenge.challenge : null;
@@ -357,16 +365,8 @@ export function createDepinClient(options: DepinClientOptions) {
     });
   }
 
-  /**
-   * The token's holders with their public keys, verified.
-   *
-   * The directory reply is verified against the pool key and our own request
-   * before anything is read, then `decodeDepinRecipientDirectory` throws if the
-   * list is truncated, if the token or root do not match, or if ANY public key
-   * does not hash to the address it is offered for. Only what it returns is
-   * surfaced, so the pairs are not the server's word but what the library just
-   * finished checking.
-   */
+  // The signed directory carries public keys in classic mode and
+  // registration ids in PQ mode. The SDK resolves the latter when sending.
   function verifiedRecipients(token: string): Promise<VerifiedRecipient[]> {
     return withMembership(async (verified, ctx) => {
       const poolRoot = verified.info.token;
@@ -378,6 +378,10 @@ export function createDepinClient(options: DepinClientOptions) {
         args: { max_results: MAX_DIRECTORY_RESULTS, stop_at: poolRoot },
       });
       adopt(result.context);
+      if ('pool_address' in ctx) {
+        const directory = await decodeDepinRecipientDirectoryPQ(result.body, { token, poolRoot, network });
+        return directory.map(({ address, keyId }) => ({ address, keyId }));
+      }
       const directory = await decodeDepinRecipientDirectory(result.body, { token, poolRoot, network });
       return directory.map((entry) => ({
         address: entry.address,
@@ -393,6 +397,67 @@ export function createDepinClient(options: DepinClientOptions) {
   function messageLimit(verified: VerifiedPool): { maxMessageBytes?: number } {
     const limit = verified.info.maxmessagesize;
     return Number.isInteger(limit) && limit > 0 ? { maxMessageBytes: limit } : {};
+  }
+
+  function sendToPool(params: { token: string; message: string; timestamp: number; toAddress?: string }) {
+    return enqueue(() => withMembership(async (verified, context) => {
+      const identityForPool = await identity();
+      const privateMessage = params.toAddress !== undefined;
+      const common = {
+        rpc, network, token: params.token, poolRoot: verified.info.token,
+        maxRecipients: verified.info.maxrecipients, ...messageLimit(verified),
+        message: params.message, timestamp: params.timestamp,
+        messageType: privateMessage ? 'private' as const : 'group' as const,
+        ...(params.toAddress !== undefined ? { selectedAddresses: [params.toAddress] } : {}),
+      };
+
+      async function build() {
+        if ('pool_address' in context && 'kemKeyId' in identityForPool) {
+          const built = await buildDepinMessageForPool({
+            ...common, context, identity: identityForPool,
+            verifyKemKey: (address, key) => address !== identityForPool.address || key.keyId === identityForPool.kemKeyId,
+          });
+          if (!built.resolution.senderIncluded) {
+            throw new DepinPoolProtocolError('Register this address’s reception key before sending.');
+          }
+          return built;
+        }
+        if ('pool_address' in context || 'kemKeyId' in identityForPool) {
+          throw new DepinPoolProtocolError('The identity does not match the DePIN pool mode.');
+        }
+        return buildDepinMessageForPool({ ...common, context, identity: identityForPool });
+      }
+
+      let built;
+      try {
+        built = await build();
+      } catch (err) {
+        if (privateMessage && /not an eligible recipient/i.test(String((err as Error)?.message ?? ''))) {
+          throw new DepinPoolProtocolError(
+            'That address is not a holder of this token with a published public key, so nothing can be encrypted to it.',
+          );
+        }
+        throw err;
+      }
+      adopt(built.context);
+
+      // Both protocols must account for every skipped holder. Private sends
+      // resolve only the explicit selection, even in a very large group.
+      const skipped = built.resolution?.skipped;
+      if (!privateMessage && skipped) {
+        const complete = 'noKeyComplete' in skipped ? skipped.noKeyComplete : skipped.noPubKeyComplete;
+        if (complete !== true || skipped.restrictedComplete !== true) {
+          throw new DepinPoolProtocolError(
+            'The DePIN server could not account for every holder of this token, so some would silently miss the message. Nothing was sent.',
+          );
+        }
+      }
+      const receipt = await submitDepinMessage({
+        rpc, context: built.context ?? context, identity: identityForPool, messageHex: built.hex,
+      });
+      adopt(receipt.context);
+      return { messageHash: receipt.hash || built.messageHash, recipientCount: built.recipientCount ?? (privateMessage ? 2 : 0) };
+    }));
   }
 
   return {
@@ -469,53 +534,11 @@ export function createDepinClient(options: DepinClientOptions) {
     /**
      * Sends a group message to the token's holders.
      *
-     * The recipient set is resolved and validated by the library, which refuses
-     * any entry whose public key does not hash to its address — the check the
-     * old `getpubkey` path did not have, and the reason this path exists.
+     * The SDK checks classic keys against their addresses and ML-KEM keys
+     * against the registration ids in the authenticated directory.
      */
     send(params: { token: string; message: string; timestamp: number }): Promise<DepinSendResult> {
-      return enqueue(() =>
-        withMembership(async (verified, ctx) => {
-          const id = await identity();
-
-          const built = await buildDepinMessageForPool({
-            rpc,
-            context: ctx,
-            identity: id,
-            network,
-            token: params.token,
-            poolRoot: verified.info.token,
-            maxRecipients: verified.info.maxrecipients,
-            ...messageLimit(verified),
-            message: params.message,
-            timestamp: params.timestamp,
-            messageType: 'group',
-          });
-          adopt(built.context);
-
-          // The library refuses a truncated list. It only REPORTS the skip
-          // accounting, and an incomplete count is just as unusable: it means the
-          // pool left holders out and cannot say how many. That is not a smaller
-          // group, it is an unknown one. `null` counts as incomplete — an absence
-          // of information is not permission to send.
-          const skipped = built.resolution?.skipped;
-          if (skipped && (skipped.noPubKeyComplete !== true || skipped.restrictedComplete !== true)) {
-            throw new DepinPoolProtocolError(
-              'The DePIN server could not account for every holder of this token, so some would silently miss the message. Nothing was sent.',
-            );
-          }
-
-          const receipt = await submitDepinMessage({
-            rpc,
-            context: built.context ?? ctx,
-            identity: id,
-            messageHex: built.hex,
-          });
-          adopt(receipt.context);
-
-          return { messageHash: receipt.hash || built.messageHash, recipientCount: built.recipientCount ?? 0 };
-        }),
-      );
+      return sendToPool({ token: params.token, message: params.message, timestamp: params.timestamp });
     },
 
     /** The token's holders with verified public keys. See `verifiedRecipients`. */
@@ -559,47 +582,7 @@ export function createDepinClient(options: DepinClientOptions) {
       message: string;
       timestamp: number;
     }): Promise<DepinSendResult> {
-      return enqueue(() =>
-        withMembership(async (verified, ctx) => {
-          const id = await identity();
-
-          let built;
-          try {
-            built = await buildDepinMessageForPool({
-              rpc,
-              context: ctx,
-              identity: id,
-              network,
-              token: params.token,
-              poolRoot: verified.info.token,
-              maxRecipients: verified.info.maxrecipients,
-              ...messageLimit(verified),
-              selectedAddresses: [params.toAddress],
-              message: params.message,
-              timestamp: params.timestamp,
-              messageType: 'private',
-            });
-          } catch (err) {
-            if (/not an eligible recipient/i.test(String((err as Error)?.message ?? ''))) {
-              throw new DepinPoolProtocolError(
-                'That address is not a holder of this token with a published public key, so nothing can be encrypted to it.',
-              );
-            }
-            throw err;
-          }
-          adopt(built.context);
-
-          const receipt = await submitDepinMessage({
-            rpc,
-            context: built.context ?? ctx,
-            identity: id,
-            messageHex: built.hex,
-          });
-          adopt(receipt.context);
-
-          return { messageHash: receipt.hash || built.messageHash, recipientCount: built.recipientCount ?? 2 };
-        }),
-      );
+      return sendToPool(params);
     },
 
     /**

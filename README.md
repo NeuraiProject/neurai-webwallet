@@ -2,7 +2,7 @@
 
 Open-source, non-custodial web wallet for Neurai (XNA). Key derivation and transaction signing run in the browser; the wallet connects to a Neurai RPC server for blockchain data and transaction broadcasting.
 
-The current application version is **1.2.1**, defined in [package.json](package.json). The header displays this version and the build date, and the footer displays the version.
+The application version is defined in [package.json](package.json). The header displays this version and the build date, and the footer displays the version.
 
 ## Features
 
@@ -14,7 +14,7 @@ The current application version is **1.2.1**, defined in [package.json](package.
 - Handle XNA amounts using exact decimal strings and integer satoshis, including amounts beyond JavaScript's safe integer range.
 - Configure a custom RPC server and inspect its reported chain, block height, headers, difficulty, verification progress and best block hash in Settings.
 - View recovery words in a PIN-protected dialog. Closing it requires a new PIN verification on the next opening.
-- DePIN chat on Legacy and ECDSA witness testnet wallets, subject to token eligibility and pool availability.
+- DePIN chat on testnet with classic and post-quantum pools. See [DePIN chat](#depin-chat).
 - Silent payments (NIP-047) on testnet: receive with a reusable `tnsp1…` payment code on ECDSA witness wallets, and pay a code from any testnet wallet. See [Silent payments](#silent-payments).
 
 ## Networks and recovery
@@ -29,11 +29,9 @@ Choose the network in the **Network** selector on the login screen. The availabl
 | Testnet PQ | `xna-pq-strict-test` | Post-quantum strict witness v2, `tpq1z…` addresses; PQ-HD path `m_pq/100'/1'/0'/0'/i'` |
 | Testnet ECDSA witness | `xna-ecdsa-test` | Strict ECDSA witness v3, `tnq1r…` addresses; path `m/84'/1'/0'/{0,1}/i` |
 
-**The strict witness families (PQ and ECDSA witness) are disabled on mainnet in this application**: the node does not protect them there until they activate. On the reset testnet they are active from block 10. DePIN chat is disabled for PQ wallets and on mainnet in the current implementation.
+**The strict witness families (PQ and ECDSA witness) are disabled on mainnet in this application**: the node does not protect them there until they activate. On the reset testnet they are active from block 10. DePIN chat stays disabled on mainnet.
 
 Generic AuthScript v1 (`nc1p…` / `tnc1p…`) is the address family for contracts, not a coin wallet, so the selector does not offer it on any chain. Earlier releases did: their **Testnet PQ** wallet (`xna-pq-test`) used that family and wrote its addresses `tnq1p…`. The node now uses the `tnq` prefix for ECDSA witness v3 and rejects those strings; the same scriptPubKey is written `tnc1p…`. **Testnet PQ** now derives strict PQ v2 addresses, so the same recovery words give different addresses there. Send refuses an old `nq1p…` / `tnq1p…` recipient with an explanation instead of rewriting it.
-
-The DePIN chat identity is always the Legacy P2PKH address at BIP44 account 100 (`m/44'/1'/100'/0/0` on testnet), for ECDSA witness wallets too, because DePIN only serves P2PKH holders. Message signing follows the address type of the signing address, as the node's `signmessage` does.
 
 When restoring an older mainnet wallet, choose **Mainnet Old webwallet** if it used coin type 0. The same recovery words produce different addresses with different derivations or passphrases.
 
@@ -106,6 +104,15 @@ The custom RPC override is shared across networks in this browser, so check its 
 
 Network details are fetched from the active wallet's RPC using `getblockchaininfo` every 30 seconds while Settings is mounted. Missing, blocked or failed responses are shown as unavailable rather than as a confirmed sync state.
 
+## DePIN chat
+
+Legacy and ECDSA witness wallets keep their dedicated Legacy chat address at `m/44'/1'/100'/0/0`. Strict PQ wallets use `m_pq/100'/1'/100'/0'/0'`. Hold a valid token from the pool at the address shown in Chat.
+
+- **Classic pools (RPC 6)** accept the Legacy chat address. A spend reveals its public key. The optional burn action uses the testnet burn address.
+- **PQ pools (RPC 7)** accept both chat addresses and use ML-KEM-768 for message encryption. Select a compatible endpoint under **Settings → RPC connection**. Fund the chat address with one confirmed plain XNA coin, then choose **Register ML-KEM reception key**. Review the fee before publishing. The transaction publicly links the address to DePIN and returns the change to that address. The first confirmed key is permanent. The same words and passphrase recover it.
+
+The wallet verifies the pool descriptor and pins the pool identity on first contact. A subsequent change of identity or mode blocks messaging. The RPC server must support the pool's protocol, including `depingetkemkeys` for RPC 7. The node needs the public key, address and transaction indexes for registration.
+
 ## Privacy Pool
 
 Privacy runs real operations on the experimental **C7 XNA testnet** pool, `C7TEST1106A#POOL` of the testnet restarted on 2026-11-05: deposit, private assignment, withdrawal and joining two notes. **Open private wallet** derives the private wallet from the open wallet's recovery words, with an optional ZK passphrase, so it needs no extra backup. It receives payments at `tnzk1…` version 3 addresses: any number of them, each unlinkable to the others, and recovery costs one curve multiplication per published note, whatever the number of addresses. Proving and funding signatures are local; a separate review precedes broadcast. An elapsed timer and phase indicator stay visible during work.
@@ -142,7 +149,12 @@ npm run test:coverage
 
 The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, silent payments, recovery PIN verification, Settings, pending transactions, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
 
-### Optional regtest integration
+### Optional testnet and regtest integration
+
+`npm run test:testnet` performs read-only checks against the public RPC. It verifies the genesis, asset marker, pinned C7 birth block, pool updates, silent payment index and signed DePIN responses.
+
+`NEURAI_REGTEST_CONTAINER=your-regtest-container npm run test:regtest:depin` starts a disposable PQ pool and tests registration, group messages and private replies with Legacy and strict PQ holders. Use a dedicated container with Python 3, the daemon and CLI paths below, a free loopback port 19444 and a node supporting RPC 7 and ML-KEM-768. The test substitutes the regtest genesis only inside Jest.
+
 
 [test/regtest/published-large-amounts.cjs](test/regtest/published-large-amounts.cjs) exercises Legacy, PQ AuthScript, PQ strict and ECDSA witness transactions with large XNA amounts against a real regtest node. It is separate from `npm test`.
 

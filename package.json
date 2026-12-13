@@ -5,6 +5,8 @@
   "private": true,
   "scripts": {
     "test": "jest -c test/jest.config.js",
+    "test:testnet": "jest -c test/jest.config.js --runInBand --testMatch \"**/test/testnet/*.test.ts\"",
+    "test:regtest:depin": "jest -c test/jest.config.js --runInBand --testMatch \"**/test/regtest/depin-pq.test.ts\"",
     "test:watch": "jest -c test/jest.config.js --watch",
     "test:coverage": "jest -c test/jest.config.js --coverage",
     "build": "parcel build public/index.html --no-source-maps",
@@ -33,7 +35,9 @@
     "@neuraiproject/neurai-depin-msg": "@neuraiproject/neurai-depin-msg/dist/neurai-depin-msg.mjs"
   },
   "//resolutions": "Security floors for Yarn; npm equivalents are in overrides. Keep major-specific dependencies on their compatible release lines.",
+  "//rpc": "DePIN protocol 7 requires neurai-rpc 0.11. jswallet 0.19 and the assets and privacy peers still specify 0.10. Keep both package managers on the same transport.",
   "resolutions": {
+    "@neuraiproject/neurai-rpc": "^0.11.0",
     "valibot": "^1.4.2",
     "postcss": "^8.5.23",
     "nanoid": "^3.3.18",
@@ -52,11 +56,12 @@
   "dependencies": {
     "@neuraiproject/neurai-assets": "^1.8.5",
     "@neuraiproject/neurai-create-transaction": "^0.10.1",
-    "@neuraiproject/neurai-depin-msg": "^5.0.0",
+    "@neuraiproject/neurai-depin-msg": "^6.0.1",
     "@neuraiproject/neurai-history-list": "^1.2.9",
     "@neuraiproject/neurai-jswallet": "^0.19.0",
     "@neuraiproject/neurai-message": "^0.11.0",
     "@neuraiproject/neurai-privacy": "^0.5.0",
+    "@neuraiproject/neurai-rpc": "^0.11.0",
     "@neuraiproject/neurai-sign-transaction": "^3.6.1",
     "@neuraiproject/neurai-silent-payments": "^0.1.1",
     "@types/react": "^19.2.14",
@@ -95,6 +100,7 @@
     "vm-browserify": "^1.1.2"
   },
   "overrides": {
+    "@neuraiproject/neurai-rpc": "$@neuraiproject/neurai-rpc",
     "valibot": "^1.4.2",
     "postcss": "$postcss",
     "nanoid": "^3.3.18",

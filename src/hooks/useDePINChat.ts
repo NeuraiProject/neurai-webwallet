@@ -1,5 +1,5 @@
 /**
- * DePIN chat, RPC 6.
+ * DePIN chat, RPC 6 and 7.
  *
  * Every call is authenticated and every answer is verified before anything is
  * decrypted. The ordering that makes this work — one operation at a time, a
@@ -15,10 +15,8 @@
  * selected. The wire format marks the kind with a byte (`0x01` private, `0x02`
  * group), surfaced by the node as `message_type`.
  *
- * The recipient's key comes from the pool's signed recipient list, with the
- * library's own check that each key hashes to the address it is offered for.
- * The old path asked the server with `getpubkey` and believed the answer, which
- * is precisely the substitution that check exists to prevent.
+ * Classic public keys must match the recipient address. With RPC 7 the
+ * library verifies the reception key against the signed directory's key id.
  *
  * One thing the envelope does NOT carry is the recipient: it names the sender
  * only. So a sender cannot tell, from the message alone, which conversation one
@@ -30,7 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Wallet } from '@neuraiproject/neurai-jswallet';
 
-import { createDepinClient, type DepinClient, type DepinPlainMessage } from '../depin/client';
+import { createDepinClient, type DepinClient, type DepinPlainMessage, type VerifiedRecipient } from '../depin/client';
 import { chatAvailability } from '../depin/network';
 import { DepinPoolPinMismatchError, type VerifiedPool } from '../depin/poolTrust';
 import { formatRpcError } from '../utils/rpcError';
@@ -52,7 +50,7 @@ export interface DePINMessage {
 }
 
 /** `@<address> text` — carries the recipient inside the encrypted payload. */
-const PRIVATE_PREFIX = /^@([A-Za-z0-9]{26,40})\s+([\s\S]*)$/;
+const PRIVATE_PREFIX = /^@([A-Za-z0-9]{26,40}|t(?:pq|nq)1[a-z0-9]{59})\s+([\s\S]*)$/;
 
 export interface PoolStats {
   enabled?: boolean;
@@ -152,13 +150,14 @@ export function useDePINChat(params: UseDePINChatParams) {
    * what keeps a reply from the previous configuration out of the new one.
    */
   const client: DepinClient | null = useMemo(() => {
-    if (!available || !identity?.wif || !rpcUrl) return null;
+    if (!available || !identity || !rpcUrl) return null;
     try {
       return createDepinClient({
         rpc: (method, rpcParams) => wallet.rpc(method, rpcParams as never[]),
         chain,
         url: rpcUrl,
         wif: identity.wif,
+        openReader: identity.openReader,
       });
     } catch (err) {
       // A malformed endpoint (a query string, say) is a configuration problem,
@@ -166,7 +165,7 @@ export function useDePINChat(params: UseDePINChatParams) {
       console.warn('useDePINChat: cannot start DePIN client', err);
       return null;
     }
-  }, [available, wallet, chain, rpcUrl, identity?.wif]);
+  }, [available, wallet, chain, rpcUrl, identity]);
 
   // Switching channel drops the conversation and the challenge, but NOT the
   // verified pool: that belongs to the endpoint, and the asset picker needs it
@@ -419,7 +418,7 @@ export function useDePINChat(params: UseDePINChatParams) {
    * message can reach. Refreshed with the channel, not on every poll — the set
    * changes with on-chain transfers, not with traffic.
    */
-  const [contacts, setContacts] = useState<Array<{ address: string; pubkey: string }>>([]);
+  const [contacts, setContacts] = useState<VerifiedRecipient[]>([]);
 
   useEffect(() => {
     if (!client || !selectedAsset || !pool) {
@@ -470,6 +469,7 @@ export function useDePINChat(params: UseDePINChatParams) {
     lastPoll,
     /** The verified pool, once known. Carries the fingerprint the UI shows. */
     pool,
+    client,
     sendMessage,
     refreshMessages,
     fetchStats,

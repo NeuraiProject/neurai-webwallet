@@ -45,6 +45,7 @@ describe("deriveDepinChatIdentity", () => {
   ] as const)("keeps the %s identity it had before neurai-key 5", (network, expected) => {
     expect(deriveDepinChatIdentity({ network, mnemonic: MNEMONIC })).toEqual({
       ...expected,
+      openReader: expect.any(Function),
       account: 100,
       index: 0,
     });
@@ -66,7 +67,7 @@ describe("isDepinChatSupportedNetwork", () => {
   });
 
   it("refuses the PQ networks and unknown names", () => {
-    for (const network of ["xna-pq", "xna-pq-test", "xna-pq-strict", "xna-pq-strict-test", "xna-future-test"]) {
+    for (const network of ["xna-pq", "xna-pq-test", "xna-pq-strict", "xna-future-test"]) {
       expect(isDepinChatSupportedNetwork(network)).toBe(false);
       expect(legacyKeyNetworkFor(network)).toBeNull();
     }

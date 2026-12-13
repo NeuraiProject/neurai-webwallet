@@ -35,6 +35,7 @@ export type EligibilityReason =
   | 'no-balance'
   | 'invalid-holder'
   | 'blocked-holder'
+  | 'reception-key-required'
   | 'pubkey-unrevealed'
   | 'pool-not-ready'
   | 'checking-holding';
@@ -62,6 +63,7 @@ export interface EligibilityContext {
   poolRoot: string | null;
   /** Whether the chat identity's public key is known to the chain. */
   pubkeyRevealed: boolean;
+  pqPool?: boolean;
 }
 
 const MESSAGES: Record<Exclude<EligibilityReason, 'eligible'>, string> = {
@@ -72,6 +74,7 @@ const MESSAGES: Record<Exclude<EligibilityReason, 'eligible'>, string> = {
   'no-balance': 'You do not hold any of this token.',
   'invalid-holder': 'This holding is not valid on chain.',
   'blocked-holder': 'This holding has been blocked by the token issuer.',
+  'reception-key-required': 'A matching ML-KEM reception key must be confirmed on chain.',
   'pubkey-unrevealed':
     'This address has never sent a transaction, so the network does not know its public key and cannot deliver messages to it.',
   'pool-not-ready': 'Waiting for the DePIN server to be verified.',
@@ -133,13 +136,13 @@ export function assetEligibility(
   // Last, because it is about the identity rather than the token: without a
   // public key on chain the pool cannot encrypt anything to this address.
   if (!context.pubkeyRevealed) {
-    return refuse(assetName, amount, 'pubkey-unrevealed');
+    return refuse(assetName, amount, context.pqPool ? 'reception-key-required' : 'pubkey-unrevealed');
   }
 
   return { assetName, amount, selectable: true, reason: 'eligible', message: '' };
 }
 
-/** True only for a decision that permits an RPC 6 call. */
+/** True only for a decision that permits a DePIN call. */
 export function isEligible(decision: AssetEligibility): boolean {
   return decision.selectable && decision.reason === 'eligible';
 }

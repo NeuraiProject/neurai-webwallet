@@ -1,17 +1,9 @@
 /**
  * Which chains the DePIN chat runs on, and how the library names them.
  *
- * Two different questions live here and they must not be conflated:
- *
- *   *Can* an identity be derived? BIP44 account 100, a Legacy P2PKH address,
- *   so any chain whose wallet is a secp256k1 tree: Legacy and ECDSA witness.
- *   The identity is P2PKH whatever the wallet's own addresses are, because
- *   DePIN only serves P2PKH holders. The PQ chains (AuthScript and strict) use
- *   NIP-022 derivation and have no BIP44 path at all.
- *
- *   *Should* the chat be offered? A product decision. DePIN tokens exist on
- *   testnet and not on mainnet, and a chat with no possible token is not a
- *   degraded chat, it is a dead end. So mainnet is off until DePIN ships there.
+ * Classic pools accept the Legacy chat identity of Legacy and ECDSA
+ * wallets. PQ pools additionally accept strict PQ identities. Generic
+ * AuthScript addresses cannot participate. Mainnet stays disabled.
  *
  * A table rather than `endsWith('-test')`: when mainnet gets DePIN this is one
  * entry and one test, and in the meantime a chain added to `ChainType` cannot
@@ -69,11 +61,7 @@ const CHAT_BY_CHAIN: Record<ChainType, ChatAvailability> = {
     reason: 'no-bip44-derivation',
     message: UNAVAILABLE_MESSAGE['no-bip44-derivation'],
   },
-  'xna-pq-strict-test': {
-    available: false,
-    reason: 'no-bip44-derivation',
-    message: UNAVAILABLE_MESSAGE['no-bip44-derivation'],
-  },
+  'xna-pq-strict-test': { available: true, network: 'test' },
 };
 
 /**
@@ -102,7 +90,7 @@ export function isChatAvailable(chain: string): boolean {
 /**
  * The library's name for a chain.
  *
- * @throws If the chat is not available there — every RPC 6 call is gated
+ * @throws If the chat is not available there — every DePIN call is gated
  *   on availability, so reaching this with an unsupported chain is a bug, and
  *   guessing a network would derive addresses for the wrong chain.
  */

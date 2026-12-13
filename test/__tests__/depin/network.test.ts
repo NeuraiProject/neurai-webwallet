@@ -3,9 +3,9 @@ import { chatAvailability, depinNetworkFor, isChatAvailable } from "@/depin/netw
 // The table is the product policy. These tests are what makes "when mainnet
 // gets DePIN, change one entry" true rather than aspirational.
 describe("chat availability by chain", () => {
-  it("offers the chat on the testnet chains with a secp256k1 tree", () => {
+  it("offers the chat on supported testnet chains", () => {
     // ECDSA witness wallets derive the same P2PKH identity as Legacy ones.
-    for (const chain of ["xna-test", "xna-legacy-test", "xna-ecdsa-test"]) {
+    for (const chain of ["xna-test", "xna-legacy-test", "xna-ecdsa-test", "xna-pq-strict-test"]) {
       expect(chatAvailability(chain)).toEqual({ available: true, network: "test" });
     }
   });
@@ -20,8 +20,8 @@ describe("chat availability by chain", () => {
     }
   });
 
-  it("refuses PQ chains for a different reason: no BIP44 path", () => {
-    for (const chain of ["xna-pq", "xna-pq-test", "xna-pq-strict", "xna-pq-strict-test"]) {
+  it("refuses AuthScript and mainnet PQ wallets", () => {
+    for (const chain of ["xna-pq", "xna-pq-test", "xna-pq-strict"]) {
       const availability = chatAvailability(chain);
       expect(availability.available).toBe(false);
       if (availability.available) throw new Error("unreachable");
@@ -51,7 +51,7 @@ describe("depinNetworkFor", () => {
     // the user is not on.
     expect(() => depinNetworkFor("xna")).toThrow(/mainnet/i);
     expect(() => depinNetworkFor("xna-pq")).toThrow(/post-quantum/i);
-    expect(() => depinNetworkFor("xna-pq-strict-test")).toThrow(/post-quantum/i);
+    expect(depinNetworkFor("xna-pq-strict-test")).toBe("test");
     expect(() => depinNetworkFor("nonsense")).toThrow();
   });
 });

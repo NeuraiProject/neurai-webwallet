@@ -58,6 +58,9 @@ describe("bundler resolution of the DePIN library", () => {
       "callDepinRpc",
       "decodeDepinRecipientDirectory",
       "poolKeyFingerprint",
+      "poolAddressFingerprint",
+      "decodeDepinRecipientDirectoryPQ",
+      "buildNkemScript",
     ]) {
       expect(source).toContain(`  ${name}`);
     }

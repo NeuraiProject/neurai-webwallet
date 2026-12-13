@@ -7,7 +7,9 @@ import { useDePINChat } from "./hooks/useDePINChat";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { FaBomb, FaFireFlameCurved, FaQrcode, FaRegClock, FaRegCircleCheck, FaRegCopy, FaRobot, FaUserGroup, FaBars, FaXmark, FaArrowDown, FaArrowUp } from "react-icons/fa6";
-import { betterAlert, betterToast } from "./betterDialog";
+import { betterAlert, betterToast, betterConfirm } from "./betterDialog";
+import { getBurnAddressForOperation } from '@neuraiproject/neurai-create-transaction';
+import { buildRegistration, registrationState } from './depin/registration';
 import type { DepinChatIdentity } from "./utils/depinChatIdentity";
 import { normalizeAssetAmount, shortenAddress, formatUnixTimestampNoSeconds, formatUnixTimestampNoSecondsShortYear } from './utils/formatting';
 import { parsePubkeyMaybe, parsePubkeyRevealedMaybe } from './utils/cryptoUtils';
@@ -55,7 +57,6 @@ type AssetValidityStatus = {
 };
 
 type MsgInfo = {
-  depinpoolpkey?: string;
   maxmessagesize?: number;
   messageexpiryhours?: number;
   maxpoolsizemb?: number;
@@ -109,8 +110,6 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
 
   // Estado para el listado de direcciones con pubkeys
   const [showDepinAddressQr, setShowDepinAddressQr] = React.useState(false);
-  const [depinChatPubkeyRevealed, setDepinChatPubkeyRevealed] = React.useState<boolean | null>(null);
-  const depinPubkeyIntervalRef = React.useRef<number | null>(null);
   const [isBurningDepinPubkey, setIsBurningDepinPubkey] = React.useState(false);
   const [isSidebarOpen, setSidebarOpen] = React.useState(true); // Default open on desktop? Maybe make responsive later
 
@@ -121,70 +120,8 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
   const depinAddressQrSrc = depinAddressText
     ? "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" + encodeURIComponent(depinAddressText)
     : "";
-  const canBurnDepinPubkey =
-    !isBurningDepinPubkey &&
-    depinChatPubkeyRevealed === false &&
-    !!chatAddress &&
-    !!depinChatIdentity?.wif;
   const canShowDepinQr = !!depinAddressText;
   const canCopyDepinAddress = !!chatAddress;
-
-  // Poll getpubkey for the DePIN chat address until revealed on-chain.
-  React.useEffect(() => {
-    if (!wallet || !chatAddress) return;
-
-    // If already revealed, ensure we stop polling.
-    if (depinChatPubkeyRevealed === true) {
-      if (depinPubkeyIntervalRef.current !== null) {
-        window.clearInterval(depinPubkeyIntervalRef.current);
-        depinPubkeyIntervalRef.current = null;
-      }
-      return;
-    }
-
-    let cancelled = false;
-
-    const checkOnce = async () => {
-      try {
-        const res = await wallet.rpc('getpubkey', [chatAddress]) as PubkeyResponse | string | null;
-        const revealed = parsePubkeyRevealedMaybe(res);
-
-        if (cancelled) return;
-
-        if (revealed !== null) {
-          setDepinChatPubkeyRevealed(revealed);
-          if (revealed === true && depinPubkeyIntervalRef.current !== null) {
-            window.clearInterval(depinPubkeyIntervalRef.current);
-            depinPubkeyIntervalRef.current = null;
-          }
-          return;
-        }
-
-        // Fallback: consider revealed if pubkey parses as valid hex.
-        const pk = parsePubkeyMaybe(res);
-        setDepinChatPubkeyRevealed(pk ? true : false);
-      } catch {
-        if (cancelled) return;
-        setDepinChatPubkeyRevealed(null);
-      }
-    };
-
-    // Initial check when entering chat / when wallet+address are ready.
-    checkOnce();
-
-    // Poll every 25s until revealed.
-    if (depinPubkeyIntervalRef.current === null) {
-      depinPubkeyIntervalRef.current = window.setInterval(checkOnce, 25_000);
-    }
-
-    return () => {
-      cancelled = true;
-      if (depinPubkeyIntervalRef.current !== null) {
-        window.clearInterval(depinPubkeyIntervalRef.current);
-        depinPubkeyIntervalRef.current = null;
-      }
-    };
-  }, [wallet, chatAddress, depinChatPubkeyRevealed]);
 
   // Keep selectedAddress pinned to the dedicated chat address (account 100)
   React.useEffect(() => {
@@ -213,6 +150,7 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
     contacts,
     checkAssetValidity,
     pool,
+    client,
   } = useDePINChat({
     wallet,
     chain,
@@ -222,22 +160,86 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
     identity: depinChatIdentity ?? null,
   });
 
-  const burnDepinPubkeyAddress = React.useMemo(() => {
-    return "NbURNXXXXXXXXXXXXXXXXXXXXXXXT65Gdr";
-  }, []);
+  const pqPool = pool?.pin.protocol === 7;
+  const [keyState, setKeyState] = React.useState<'checking' | 'missing' | 'confirmed' | 'mismatch' | 'unavailable'>('checking');
+  const [registering, setRegistering] = React.useState(false);
+  const [registrationPending, setRegistrationPending] = React.useState(false);
+
+  React.useEffect(() => {
+    setKeyState('checking');
+    setRegistrationPending(false);
+    if (!client || !pool || !chatAddress) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const response = await wallet.rpc('getpubkey', [chatAddress]) as PubkeyResponse;
+        const reader = pqPool ? await client.identity() : null;
+        if (cancelled) return;
+        if (pqPool && (!reader || !('kemKeyId' in reader))) throw new Error('Missing reception key.');
+        const state = reader && 'kemKeyId' in reader
+          ? registrationState(response, reader)
+          : ((parsePubkeyRevealedMaybe(response) ?? !!parsePubkeyMaybe(response)) ? 'confirmed' : 'missing');
+        setKeyState(state);
+        if (state === 'confirmed' || state === 'mismatch') {
+          setRegistrationPending(false);
+          return;
+        }
+      } catch {
+        if (!cancelled) setKeyState('unavailable');
+      }
+      if (!cancelled) timer = window.setTimeout(check, 25_000);
+    };
+    void check();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [client, pool, pqPool, wallet, chatAddress]);
+
+  const depinChatPubkeyRevealed = keyState === 'confirmed' ? true : keyState === 'missing' ? false : null;
+  const keyReady = pqPool ? keyState === 'confirmed' : depinChatPubkeyRevealed !== false;
+  const canBurnDepinPubkey = pool?.pin.protocol === 6 && !isBurningDepinPubkey &&
+    keyState === 'missing' && !!chatAddress && !!depinChatIdentity?.wif;
+  const burnDepinPubkeyAddress = getBurnAddressForOperation('xna-test', 'ISSUE_ROOT');
+
+  async function registerKey() {
+    if (!pqPool || !client || !depinChatIdentity || registering || registrationPending || keyState !== 'missing') return;
+    setRegistering(true);
+    const generation = client.generation;
+    try {
+      const reader = await client.identity();
+      if (!('kemKeyId' in reader)) throw new Error('Missing reception key.');
+      const tx = await buildRegistration((method, params) => wallet.rpc(method, params as never[]), depinChatIdentity, reader);
+      if (client.generation !== generation) return;
+      const approved = await betterConfirm('Register ML-KEM reception key?',
+        `This permanently links ${reader.address} to DePIN and reveals its signing public key. The remaining XNA returns to this address. Network fee ${tx.fee} XNA.
+
+Key ID ${reader.kemKeyId}` +
+        (reader.receiveWarning ? '\n\n' + reader.receiveWarning : ''), { confirmLabel: 'Register key' });
+      if (!approved || client.generation !== generation) return;
+      const latest = await wallet.rpc('getpubkey', [reader.address]);
+      if (registrationState(latest, reader) !== 'missing' || client.generation !== generation) return;
+      await wallet.sendRawTransaction(tx.signed);
+      if (client.generation !== generation) return;
+      setRegistrationPending(true);
+      triggerEvent(Events.INFO__TRANSFER_IN_PROCESS);
+    } catch (error) {
+      betterAlert('Reception key registration', error instanceof Error ? error.message : 'Check transaction status before retrying.');
+    } finally {
+      setRegistering(false);
+    }
+  }
 
   const handleBurnDepinPubkey = React.useCallback(async () => {
-    if (isBurningDepinPubkey) return;
+    if (!canBurnDepinPubkey || !client) return;
+    const generation = client.generation;
 
     if (!chatAddress || !depinChatIdentity?.wif) {
       betterAlert("Error", "DePIN Chat identity is not available. Please unlock your mnemonic and reload.");
       return;
     }
 
+    const privateKey = depinChatIdentity.wif;
     const minSendXna = 1;
     const burnAmountXna = 0.1;
-    const feeBufferXna = 0.01;
-    const requiredXna = burnAmountXna + feeBufferXna;
     const requiredSats = decimalToSatoshis("0.11");
 
     setIsBurningDepinPubkey(true);
@@ -274,7 +276,7 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
           utxo: { ...utxo, txid: utxo.txid, outputIndex,
             script, value: satoshisToDecimal(utxo.satoshis), address: chatAddress, assetName: wallet.baseCurrency },
           address: chatAddress,
-          privateKey: depinChatIdentity.wif,
+          privateKey,
         };
       });
 
@@ -315,6 +317,11 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
         throw new Error("Failed to create a signed burn transaction");
       }
 
+      if (client.generation !== generation) return;
+      const approved = await betterConfirm('Reveal chat public key?',
+        `Burn ${burnAmountXna} testnet XNA from ${chatAddress} plus a network fee of ${tx.debug.fee} XNA?`,
+        { confirmLabel: 'Burn and reveal' });
+      if (!approved || client.generation !== generation) return;
       await wallet.sendRawTransaction(raw);
       triggerEvent(Events.INFO__TRANSFER_IN_PROCESS);
       betterToast("✓ Burn transaction sent");
@@ -327,7 +334,7 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
     } finally {
       setIsBurningDepinPubkey(false);
     }
-  }, [isBurningDepinPubkey, chatAddress, depinChatIdentity?.wif, wallet, burnDepinPubkeyAddress]);
+  }, [canBurnDepinPubkey, client, chatAddress, depinChatIdentity?.wif, wallet, burnDepinPubkeyAddress]);
 
   // Wrapper for computeExpiresDate with local messageExpiryHours
   const computeExpiresDateLocal = React.useCallback(
@@ -359,7 +366,8 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
     const context = {
       chain,
       poolRoot: (pool?.info.token as string | undefined) ?? null,
-      pubkeyRevealed: depinChatPubkeyRevealed !== false,
+      pubkeyRevealed: keyReady,
+      pqPool,
     };
     const out: Record<string, AssetEligibility> = {};
     for (const [assetName, amount] of Object.entries(chatAssets)) {
@@ -367,7 +375,7 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
       out[assetName] = assetEligibility(assetName, amount, context, validityByAsset[assetName] ?? null);
     }
     return out;
-  }, [chatAssets, chain, pool, depinChatPubkeyRevealed, validityByAsset, wallet.baseCurrency]);
+  }, [chatAssets, chain, pool, keyReady, pqPool, validityByAsset, wallet.baseCurrency]);
 
   const isValidMessagingAssetLocal = React.useCallback(
     (assetName: string) => isEligible(eligibilityByAsset[assetName] ?? ({ selectable: false, reason: 'no-balance' } as AssetEligibility)),
@@ -642,13 +650,14 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
 
 
     // Check for /private command
-    const privateCommandMatch = inputText.trim().match(/^\/private\s+(N[a-zA-Z0-9]{33,34})$/);
+    const privateCommandMatch = inputText.trim().match(/^\/private\s+(\S+)$/);
     if (privateCommandMatch) {
       const targetAddress = privateCommandMatch[1];
 
-      // Private messaging is closed in this delivery: there is no verified way
-      // to obtain one recipient's public key under protocol 2. The hook says so
-      // rather than opening a conversation that could never be sent.
+      if (!contacts.some(contact => contact.address === targetAddress)) {
+        betterAlert('Private message', 'Choose an address from the verified contact list.');
+        return;
+      }
       createPrivateConversation(targetAddress);
 
       // Switch to private tab
@@ -803,6 +812,7 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
   const handleAssetSelection = async (assetName: string) => {
 
 
+    if (!keyReady) return;
     setSelectedAsset(assetName);
     const address = assetAddresses[assetName] || null;
 
@@ -819,36 +829,10 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
     setSelectedAddress(address);
 
 
-    // Auto-load addresses list when selecting an asset
+    setValidityStatus({ has_asset: true, valid: 1, blocked: false, amount: chatAssets[assetName] });
+    setIsConnected(true);
+    setIsPolling(true);
 
-    setTimeout(() => {
-    }, 100);
-
-    // La dirección ya fue validada arriba, proceder a conectar
-
-
-    const hasPubKey = depinChatPubkeyRevealed;
-    const assetTypeLabel = getAssetTypeLabel(assetName);
-
-    // Para cualquier tipo de asset, conectar si tiene pubkey o si no podemos verificar
-    if (hasPubKey === true) {
-      // Asset con pubkey disponible - conectar
-
-      setValidityStatus({ has_asset: true, valid: 1, blocked: false, amount: chatAssets[assetName] });
-      setIsConnected(true);
-      setIsPolling(true);
-
-    } else if (hasPubKey === null) {
-
-      // No podemos verificar pubkey - advertencia pero conectamos igual
-      setValidityStatus({ has_asset: true, valid: 1, blocked: false, amount: chatAssets[assetName] });
-      setIsConnected(true);
-      setIsPolling(true);
-
-    } else {
-      // No hay pubkey - no podemos descifrar mensajes
-      alert(`Cannot connect: Asset ${assetName} doesn't have a public key.\n\nTo use messaging, you need to reveal the public key for this address by sending a transaction from it.`);
-    }
   };
 
   return (
@@ -858,8 +842,8 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
         <span className="rebel-chat__depin-status">
           <span className="rebel-chat__depin-status-bold">
             <span
-              aria-label="DePIN pubkey status"
-              title={
+              aria-label="DePIN key status"
+              title={pqPool ? `ML-KEM reception key — ${keyState}` :
                 depinChatPubkeyRevealed === true
                   ? "PubKey revealed on-chain"
                   : depinChatPubkeyRevealed === false
@@ -876,39 +860,41 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
             />
             DePIN Address
           </span>
-          <span className="rebel-chat__icon-button-container">
-            <span
-              role="button"
-              aria-label="Burn 0.1 XNA to reveal pubkey"
-              aria-disabled={!canBurnDepinPubkey}
-              title={
-                depinChatPubkeyRevealed === true
-                  ? "PubKey already revealed"
-                  : depinChatPubkeyRevealed === false
-                    ? `Burn 0.1 ${wallet.baseCurrency} from ${shortenAddress(chatAddress ?? undefined)} to reveal pubkey`
-                    : "Checking pubkey status"
-              }
-              tabIndex={canBurnDepinPubkey ? 0 : -1}
-              onClick={canBurnDepinPubkey ? handleBurnDepinPubkey : undefined}
-              onKeyDown={(event) => {
-                if (!canBurnDepinPubkey) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  handleBurnDepinPubkey();
+          {pool?.pin.protocol === 6 && (
+            <span className="rebel-chat__icon-button-container">
+              <span
+                role="button"
+                aria-label="Burn 0.1 XNA to reveal pubkey"
+                aria-disabled={!canBurnDepinPubkey}
+                title={
+                  depinChatPubkeyRevealed === true
+                    ? "PubKey already revealed"
+                    : depinChatPubkeyRevealed === false
+                      ? `Burn 0.1 ${wallet.baseCurrency} from ${shortenAddress(chatAddress ?? undefined)} to reveal pubkey`
+                      : "Checking pubkey status"
                 }
-              }}
-              className={`rebel-chat__burn-button ${isBurningDepinPubkey ? 'rebel-chat__burn-button--burning' : ''} ${depinChatPubkeyRevealed === false && !isBurningDepinPubkey ? 'rebel-chat__burn-button--active' : ''}`}
-            >
-              <FaFireFlameCurved
-                className={
-                  depinChatPubkeyRevealed === false
-                    ? "depin-flame depin-flame-lit rebel-chat__icon--block"
-                    : "depin-flame depin-flame-done rebel-chat__icon--block"
-                }
-                {...decorativeIconProps}
-              />
+                tabIndex={canBurnDepinPubkey ? 0 : -1}
+                onClick={canBurnDepinPubkey ? handleBurnDepinPubkey : undefined}
+                onKeyDown={(event) => {
+                  if (!canBurnDepinPubkey) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    handleBurnDepinPubkey();
+                  }
+                }}
+                className={`rebel-chat__burn-button ${isBurningDepinPubkey ? 'rebel-chat__burn-button--burning' : ''} ${depinChatPubkeyRevealed === false && !isBurningDepinPubkey ? 'rebel-chat__burn-button--active' : ''}`}
+              >
+                <FaFireFlameCurved
+                  className={
+                    depinChatPubkeyRevealed === false
+                      ? "depin-flame depin-flame-lit rebel-chat__icon--block"
+                      : "depin-flame depin-flame-done rebel-chat__icon--block"
+                  }
+                  {...decorativeIconProps}
+                />
+              </span>
             </span>
-          </span>
+          )}
           <span
             role="button"
             aria-label="Show DePIN address QR"
@@ -952,6 +938,19 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
         </span>
       </h3>
 
+      {pqPool && keyState !== 'confirmed' && (
+        <div className="neurai-stack" role="status">
+          {keyState === 'checking' && 'Checking the ML-KEM reception key…'}
+          {keyState === 'unavailable' && 'Cannot verify the reception key. Check that the RPC node has the public key index enabled.'}
+          {keyState === 'mismatch' && 'This address has a different reception key on chain. It cannot be replaced. Check your recovery words and passphrase.'}
+          {keyState === 'missing' && (registrationPending ? 'Waiting for the reception key to confirm…' : (
+            <button type="button" className="neurai-btn--primary" disabled={registering} onClick={registerKey}>
+              Register ML-KEM reception key
+            </button>
+          ))}
+        </div>
+      )}
+
       {showDepinAddressQr && depinAddressText && (
         <div className="rebel-chat__qr-container">
           <img
@@ -978,6 +977,8 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
         </div>
       )}
 
+      {depinError && <div role="alert" className="rebel-chat__error">{depinError}</div>}
+
       {/* Messaging Connection Controls - available for all asset types */}
       {selectedAsset && isValidMessagingAssetLocal(selectedAsset) && (
         <div className="rebel-chat__control-panel">
@@ -991,9 +992,9 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
             </div>
             <div>
               <strong>Privacy:</strong>{" "}
-              {msgInfo?.depinpoolpkey && msgInfo.depinpoolpkey !== "0" ? (
+              {pool ? (
                 <span className="rebel-chat__privacy-active">
-                  ● Active <span className="rebel-chat__privacy-key">({msgInfo.depinpoolpkey.substring(0, 6)}...{msgInfo.depinpoolpkey.substring(60)})</span>
+                  ● {pqPool ? "ML-KEM" : "Classic"} <span className="rebel-chat__privacy-key">({pool.fingerprint})</span>
                 </span>
               ) : (
                 <span className="rebel-chat__privacy-inactive">
@@ -1036,13 +1037,6 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
               </div>
             )}
           </div>
-
-          {/* Error display - hide 'no messages' type errors */}
-          {depinError && !depinError.toLowerCase().includes('no message') && !depinError.toLowerCase().includes('empty') && (
-            <div className="rebel-chat__error">
-              ⚠ {depinError}
-            </div>
-          )}
 
           {/* Validity status */}
           {validityStatus && (
@@ -1478,10 +1472,10 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
                 />
               </div>
               {/* Private command indicator */}
-              {inputText.trim().match(/^\/private\s+(N[a-zA-Z0-9]{33,34})$/) && (
+              {inputText.trim().match(/^\/private\s+(\S+)$/) && (
                 <div className="rebel-chat__private-command-indicator">
                   <span className="rebel-chat__private-command-emoji">💬</span>
-                  <span>Press Enter to open private conversation with {inputText.trim().match(/^\/private\s+(N[a-zA-Z0-9]{33,34})$/)?.[1]?.slice(0, 8)}...</span>
+                  <span>Press Enter to open private conversation with {inputText.trim().match(/^\/private\s+(\S+)$/)?.[1]?.slice(0, 8)}...</span>
                 </div>
               )}
             </div>

@@ -1,4 +1,5 @@
 import { key as NeuraiKey } from '@neuraiproject/neurai-jswallet';
+import { createSoftwareIdentity, type SenderIdentity, type PqIdentity, type ReceiveCapability } from '@neuraiproject/neurai-depin-msg';
 import { legacyKeyNetworkFor } from './keyNetwork';
 
 export type DepinChatNetwork =
@@ -7,23 +8,23 @@ export type DepinChatNetwork =
   | 'xna-legacy'
   | 'xna-legacy-test'
   | 'xna-ecdsa'
-  | 'xna-ecdsa-test';
+  | 'xna-ecdsa-test'
+  | 'xna-pq-strict-test';
 
-/**
- * DePIN chat identity is a Legacy P2PKH address derived via BIP44
- * (`m/44'/coinType'/...`), whatever address type the wallet itself uses: DePIN
- * only serves P2PKH holders. PQ networks (AuthScript and strict) use NIP-022
- * PQ-HD derivation and have no BIP44 path, so chat identity is not available
- * there.
- */
+// Existing accounts keep their P2PKH address. Strict PQ holders have a
+// separate hardened account 100 and need a protocol 7 pool.
 export function isDepinChatSupportedNetwork(network: string): network is DepinChatNetwork {
-  return legacyKeyNetworkFor(network) !== null;
+  return network === 'xna-pq-strict-test' || legacyKeyNetworkFor(network) !== null;
 }
 
 export type DepinChatIdentity = {
   address: string;
-  wif: string;
-  publicKey: string; // compressed hex (33 bytes => 66 hex chars)
+  wif?: string;
+  pqSeed?: string;
+  publicKey: string;
+  // Derive receive/v1 only for a verified PQ pool. Never put the words on
+  // the serializable identity or pass them to the node.
+  openReader: () => Promise<(SenderIdentity | PqIdentity) & ReceiveCapability>;
   path: string;
   coinType: number;
   account: number;
@@ -66,6 +67,17 @@ export function deriveDepinChatIdentity(params: {
 
   const passphrase = params.passphrase ?? '';
 
+  const receive = { mnemonic, passphrase };
+  if (params.network === 'xna-pq-strict-test') {
+    const path = `m_pq/100'/1'/${account}'/0'/${index}'`;
+    const root = NeuraiKey.getPQHDKey('xna-pq-test', mnemonic, passphrase);
+    const { address, publicKey, seedKey: pqSeed } = NeuraiKey.getPQAddressByPath('xna-pq-test', root, path);
+    return {
+      address, publicKey, pqSeed, path, coinType: 1, account, index,
+      openReader: () => createSoftwareIdentity({ addressType: 'pq', address, pqSeed, network: 'test', receive }),
+    };
+  }
+
   // Never the wallet network itself: neurai-key 5 reads `xna` / `xna-test` as
   // ECDSA witness v3 and `xna-legacy` as coin type 1900.
   const keyNetwork = legacyKeyNetworkFor(params.network);
@@ -89,6 +101,9 @@ export function deriveDepinChatIdentity(params: {
   return {
     address,
     wif,
+    openReader: () => createSoftwareIdentity({
+      address, privateKey: wif, network: params.network.endsWith('-test') ? 'test' : 'mainnet', receive,
+    }),
     publicKey,
     path,
     coinType,

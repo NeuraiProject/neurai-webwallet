@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Updated `@neuraiproject/neurai-depin-msg` to 6.0.1 and `@neuraiproject/neurai-rpc` to 0.11.0. Yarn and npm use the same RPC version while jswallet, assets and privacy still declare 0.10.x compatibility.
+- Testnet chat now discovers classic and PQ pools, keeps existing pool pins, and supports ML-KEM reception key registration and RPC 7 messages. Strict PQ wallets need a PQ pool.
+- The classic chat key reveal uses the testnet burn address. Private replies recognize strict witness addresses.
+
 ## 1.5.0 — 2026-12-06
 
 ### Added: release builds on GitHub

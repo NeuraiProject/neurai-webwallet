@@ -23,6 +23,7 @@ const getDepinPoolInfo = jest.fn();
 jest.mock("@neuraiproject/neurai-depin-msg", () => ({
   __esModule: true,
   getDepinPoolInfo: (...args: unknown[]) => getDepinPoolInfo(...args),
+  poolAddressFingerprint: (address: string) => `pq(${address})`,
   poolKeyFingerprint: (key: string) => `fp(${String(key).slice(0, 6)})`,
 }));
 
@@ -101,7 +102,7 @@ describe("key rotation", () => {
     getDepinPoolInfo.mockResolvedValue(answerWith(KEY_B));
     await expect(connect()).rejects.toThrow();
 
-    expect(loadPin(serviceId)?.poolPublicKey).toBe(KEY_A);
+    expect(loadPin(serviceId)).toMatchObject({ poolPublicKey: KEY_A });
   });
 
   it("only an explicit forget lets a new key be trusted", async () => {
@@ -228,5 +229,31 @@ describe("fingerprint", () => {
 
   it("still shows something for a key it cannot digest", () => {
     expect(fingerprint("")).toBe("");
+  });
+});
+
+describe("protocol 7 pins", () => {
+  const pq = {
+    protocol: 7,
+    info: { protocol: 7, pool_root: "&PQCHAT", pool_address: "tpq1pool" },
+    context: { protocol: 7, pool_address: "tpq1pool", transport_kem_pubkey: "rotating" },
+    pin: { protocol: 7, mode: "pq", poolAddress: "tpq1pool", poolRoot: "&PQCHAT", network: GENESIS },
+  };
+
+  it("pins the PQ address and root across sessions without persisting the transport key", async () => {
+    getDepinPoolInfo.mockResolvedValue(pq);
+    const pool = await connect();
+    expect(pool.info.token).toBe("&PQCHAT");
+    expect(pool.fingerprint).toBe("pq(tpq1pool)");
+    expect(loadPin(pool.serviceId)).toEqual({ ...pq.pin, serviceId: pool.serviceId });
+    await connect();
+    expect(getDepinPoolInfo.mock.calls[1][0].trust).toEqual({ mode: "pinned", pin: pool.pin });
+  });
+
+  it.each([[pq, answerWith(KEY_A)], [answerWith(KEY_A), pq]])("blocks an unapproved mode change", async (before, after) => {
+    getDepinPoolInfo.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+    const pool = await connect();
+    await expect(connect()).rejects.toBeInstanceOf(DepinPoolPinMismatchError);
+    expect(loadPin(pool.serviceId)).toEqual(pool.pin);
   });
 });
