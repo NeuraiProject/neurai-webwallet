@@ -2,7 +2,7 @@ import React from "react";
 import type { Wallet } from "@neuraiproject/neurai-jswallet";
 import { ChainDetails } from "./ChainDetails";
 import { RecoveryDialog } from "./RecoveryDialog";
-import { publicAccessId, saveAccess, serviceAccess, serviceUrl } from "./connection/service";
+import { managedWss, publicAccessId, saveAccess, serviceAccess, serviceUrl } from "./connection/service";
 import { loadRpcConfig, saveRpcConfig } from "./utils/rpcConfig";
 import { splitMnemonicAndPassphrase } from "./utils/walletSecrets";
 import { networkLabel as getNetworkLabel, isWalletNetwork } from "./networkOptions";
@@ -37,7 +37,7 @@ export function Settings({
   const networkLabel = getNetworkLabel(network);
 
   const [token, setToken] = React.useState("");
-  const accessAvailable = !!serviceAccess(network);
+  const accessAvailable = managedWss || !!serviceAccess(network);
   const [rpcUrl, setRpcUrl] = React.useState("");
   const [rpcUsername, setRpcUsername] = React.useState("");
   const [rpcPassword, setRpcPassword] = React.useState("");
@@ -66,7 +66,7 @@ export function Settings({
       if (!custom && !reset && !accessAvailable && !token.trim()) {
         throw new Error("Enter a WSS access token or select a custom RPC server.");
       }
-      if (!custom && (reset || token.trim())) {
+      if (!managedWss && !custom && (reset || token.trim())) {
         saveAccess(network, reset ? "" : token);
       }
       setToken("");
@@ -87,7 +87,9 @@ export function Settings({
   };
 
   const handleReset = () => {
-    if (confirm("Restore WSS and clear the access token for this network in this tab?")) handleSave(false, true);
+    const message = managedWss ? "Restore the managed WSS connection?"
+      : "Restore WSS and clear the access token for this network in this tab?";
+    if (confirm(message)) handleSave(false, true);
   };
 
   const { mnemonic: mnemonicOnly, passphrase: embeddedPassphrase } = splitMnemonicAndPassphrase(mnemonic ?? "");
@@ -143,15 +145,19 @@ export function Settings({
                 </div>
               </div>
             </> : <div className="rounded-xl border border-base-300 bg-base-100 p-4 min-w-0">
-              <p className="neurai-eyebrow mb-2">Secure WebSocket · {networkLabel}</p>
+              <p className="neurai-eyebrow mb-2">{managedWss ? "Wallet gateway" : "Secure WebSocket"} · {networkLabel}</p>
               <p className="font-mono text-sm break-all m-0">{serviceUrl(network)}</p>
-              <label className="neurai-label mt-3" htmlFor="wssToken">WSS access token</label>
-              <input id="wssToken" type="password" className="neurai-input" autoComplete="off" spellCheck={false}
-                placeholder={accessAvailable ? "Configured · leave blank to keep" : "Enter the service token"}
-                value={token} onChange={event => setToken(event.target.value)} />
-              <p className="neurai-hint mb-0">Tokens entered here stay in this tab for this network.
-                {publicAccessId(network) ? " This build includes a public client ID." : ""}
-              </p>
+              {managedWss ? (
+                <p className="neurai-hint mb-0">This server manages the WebSocket connection. No access token is required here.</p>
+              ) : <>
+                <label className="neurai-label mt-3" htmlFor="wssToken">WSS access token</label>
+                <input id="wssToken" type="password" className="neurai-input" autoComplete="off" spellCheck={false}
+                  placeholder={accessAvailable ? "Configured · leave blank to keep" : "Enter the service token"}
+                  value={token} onChange={event => setToken(event.target.value)} />
+                <p className="neurai-hint mb-0">Tokens entered here stay in this tab for this network.
+                  {publicAccessId(network) ? " This build includes a public client ID." : ""}
+                </p>
+              </>}
             </div>}
             {useCustomRPC && <p className="text-sm text-base-content/70 m-0">Use HTTPS or a local HTTP node. Custom RPC replaces WSS until you restore the default connection.</p>}
             <div className="flex flex-col sm:flex-row gap-2 border-t border-base-300 pt-4">

@@ -1,0 +1,16 @@
+**
+!package.json
+!yarn.lock
+!.terserrc
+!.postcssrc
+!tsconfig.json
+!update-build-date.js
+!src/
+!src/**
+!public/
+!public/**
+public/privacy-*/
+!docker/nginx.conf
+**/.env*
+**/*.pem
+**/*.key

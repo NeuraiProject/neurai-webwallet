@@ -4,7 +4,7 @@ import {
 } from "@neuraiproject/neurai-rpc";
 import { isTestnetChain } from "../buildTarget";
 import { checkChain } from "../utils/walletRpc";
-import { serviceUrl, validAccess } from "./service";
+import { managedWss, serviceUrl, validAccess } from "./service";
 
 const depin = new Map(Object.entries({
   depingetancestorrecipients: "ancestor_recipients", depingetmsginfo: "msg_info",
@@ -55,10 +55,12 @@ export class WalletSocket {
 
   async connect(token: string) {
     if (this.closed || this.socket) throw new Error("Wallet service session already used.");
-    if (!validAccess(token)) throw new Error("Enter the WSS access token for this network in Settings or select a custom RPC.");
-    const failure = new Error("Cannot connect to WSS. Check the service and access token in Settings.");
+    if (!managedWss && !validAccess(token)) throw new Error("Enter the WSS access token for this network in Settings or select a custom RPC.");
+    const failure = new Error(managedWss
+      ? "Wallet gateway unavailable. Reconnecting…"
+      : "Cannot connect to WSS. Check the service and access token in Settings.");
     try {
-      const socket = this.socket = new WebSocket(serviceUrl(this.network), ["wss", "auth." + token]);
+      const socket = this.socket = new WebSocket(serviceUrl(this.network), managedWss ? ["wss"] : ["wss", "auth." + token]);
       await new Promise<void>((resolve, reject) => {
         this.opening = reject;
         this.handshakeTimer = setTimeout(() => this.fail(failure), 12_000);

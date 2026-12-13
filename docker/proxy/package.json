@@ -1,0 +1,8 @@
+{
+  "name": "neurai-wallet-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test gateway.test.js" },
+  "dependencies": { "ws": "8.23.1" }
+}

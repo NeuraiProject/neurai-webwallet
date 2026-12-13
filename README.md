@@ -97,6 +97,10 @@ Changing `version` in `package.json` on `master` publishes a GitHub release (`.g
 
 The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unreleased` when there is none. The run can also be started from **Actions → Release → Run workflow** on `master`. The zips do not include the Privacy Pool proving files, which are installed separately as described in [Privacy Pool](#privacy-pool).
 
+## Docker Compose
+
+The [Docker deployment guide](docker/README.md) covers local startup, HTTPS, credential rotation and monitoring. Nginx serves the wallet and a private Node.js gateway authenticates to both WSS services using Compose secrets. The browser uses the site's own WebSocket routes. Settings still offers a direct custom RPC connection.
+
 ## Wallet connection
 
 | Chain | Default WebSocket service |
@@ -106,7 +110,7 @@ The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unrel
 
 ### WebSocket access
 
-Select a network and open **Settings → Wallet connection**. If the deployment has no public client ID, enter the service's **WSS access token** and save. You can do this before signing in. The token stays in session storage for this endpoint and tab. A locked wallet closes the connection and retains that tab's configuration. **Restore defaults** clears the custom RPC override and the selected network's session token.
+Select a network and open **Settings → Wallet connection**. Docker deployments show **Wallet gateway** and need no user token. For a direct static build without a public client ID, enter the service's **WSS access token** and save. You can do this before signing in. The token stays in session storage for this endpoint and tab. A locked wallet closes the connection and retains that tab's configuration. **Restore defaults** clears the custom RPC override and the selected network's session token.
 
 For a static deployment, the optional Parcel build variables `NEURAI_PUBLIC_WSS_MAINNET_TOKEN` and `NEURAI_PUBLIC_WSS_TESTNET_TOKEN` are **public client IDs visible to everyone who downloads the build**. Only use IDs intended for distribution. Keep private credentials and integration-test tokens out of these variables. To deploy different services, update [service.ts](src/connection/service.ts) and the explicit WSS origins in the [content security policy](public/index.html) together.
 

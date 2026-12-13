@@ -72,3 +72,13 @@ test('WSS has a distinct DePIN identity from an HTTP endpoint on the same host',
   expect(id).not.toBe(depinServiceId('xna-legacy-test', socket.replace('wss:', 'https:')));
   expect(() => depinServiceId('xna-legacy-test', socket + '?token=x')).toThrow();
 });
+
+test('only loopback gateways can use plain WebSockets for local development', () => {
+  for (const host of ['localhost', '127.0.0.1']) {
+    const url = 'ws://' + host + ':8080/ws/testnet';
+    expect(depinServiceId('xna-legacy-test', url)).toContain(url);
+  }
+  expect(() => depinServiceId('xna-legacy-test', 'ws://wallet.example/ws/testnet')).toThrow(
+    DepinRpcUrlNotSupportedError,
+  );
+});

@@ -1,0 +1,13 @@
+services:
+  web:
+    user: "${SERVICE_UID:-1000}:${SERVICE_GID:-1000}"
+    ports:
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+    volumes:
+      - ./tls.conf:/etc/nginx/tls/https.conf:ro
+    secrets: [tls_cert, tls_key]
+secrets:
+  tls_cert:
+    file: "${TLS_CERT_FILE:-./certs/fullchain.pem}"
+  tls_key:
+    file: "${TLS_KEY_FILE:-./certs/privkey.pem}"

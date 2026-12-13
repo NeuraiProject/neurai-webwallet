@@ -157,3 +157,7 @@ future-changes
 
 # Public per-asset C6 TEST parameters, verified by the installer.
 /public/privacy-c6-assets/
+
+# Local Compose credentials and TLS material
+/docker/secrets/
+/docker/certs/

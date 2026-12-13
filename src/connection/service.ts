@@ -1,6 +1,13 @@
 import { isTestnetChain, WALLET_BUILD } from "../buildTarget";
 
+// Set only in the Compose web image. Credentials never cross this boundary.
+export const managedWss = process.env.NEURAI_WSS_PROXY === "1";
+
 export function serviceUrl(network: string) {
+  if (managedWss) {
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    return protocol + "//" + location.host + (isTestnetChain(network) ? "/ws/testnet" : "/ws/mainnet");
+  }
   return isTestnetChain(network)
     ? "wss://wallet-testnet-wss.neurai.org/push"
     : "wss://wallet-main-wss.neurai.org/push";
@@ -18,6 +25,7 @@ export function publicAccessId(network: string) {
 const sessionKey = (network: string) => "wallet_access:" + serviceUrl(network);
 
 export function serviceAccess(network: string) {
+  if (managedWss) return "";
   return sessionStorage.getItem(sessionKey(network)) || publicAccessId(network);
 }
 

@@ -2,7 +2,7 @@ import NeuraiWallet, { type Wallet } from "@neuraiproject/neurai-jswallet";
 import { isTestnetChain } from "../buildTarget";
 import type { RpcConfig } from "../utils/rpcConfig";
 import { guardWalletRpc, preflightMainnet } from "../utils/walletRpc";
-import { serviceAccess, serviceUrl, validAccess } from "./service";
+import { managedWss, serviceAccess, serviceUrl, validAccess } from "./service";
 import { WalletSocket } from "./wss";
 
 type Options = {
@@ -75,7 +75,7 @@ export function startSession(options: Options, config: RpcConfig | null, signal:
       if (!active()) return;
       stop();
       callbacks.failed(error);
-      if (!signal.aborted && (config || validAccess(token))) {
+      if (!signal.aborted && (config || managedWss || validAccess(token))) {
         const delay = Math.min(30_000, 1000 * 2 ** failures++);
         retry = setTimeout(connect, delay);
       }

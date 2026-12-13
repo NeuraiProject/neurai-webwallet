@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Docker Compose deployment with Nginx, optional HTTPS and a Node.js gateway that keeps mainnet and testnet service credentials on the server.
+
 - Switched mainnet and testnet to Neurai Wallet Services over WSS by default. Added network-specific session tokens, exact amount checks, live address and chain updates, and resubscription after connection loss.
 - Preserved manual HTTP RPC configuration in Settings. Failed requests stay on the selected transport. Broadcasts are never replayed on reconnect.
 
