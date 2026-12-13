@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Switched mainnet and testnet to Neurai Wallet Services over WSS by default. Added network-specific session tokens, exact amount checks, live address and chain updates, and resubscription after connection loss.
+- Preserved manual HTTP RPC configuration in Settings. Failed requests stay on the selected transport. Broadcasts are never replayed on reconnect.
+
 - Added a wallet lock, network-bound PIN backups, timed recovery display and compatibility with existing PIN backups.
 - Restricted remote RPC connections to HTTPS, moved RPC credentials to session storage and added chain and transaction ID checks before reporting a successful broadcast.
 - Added a sweep review with verified funding amounts, destinations and fees. Isolated balance and transaction reads by wallet.

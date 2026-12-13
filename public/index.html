@@ -14,7 +14,7 @@
         script-src 'self' 'wasm-unsafe-eval';
         style-src 'self' 'unsafe-inline';
         img-src 'self' data: blob: https://rebel-explorer.neurai.org https://rebel-explorer-testnet.neurai.org;
-        connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;
+        connect-src 'self' wss://wallet-main-wss.neurai.org wss://wallet-testnet-wss.neurai.org https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;
         font-src 'self';
         child-src 'none';
         worker-src 'self';

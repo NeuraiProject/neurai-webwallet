@@ -53,7 +53,7 @@ export function depinServiceId(network: string, url: string): string {
     throw new DepinRpcUrlNotSupportedError(raw, 'it is not a valid URL');
   }
 
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (!['http:', 'https:', 'wss:'].includes(parsed.protocol)) {
     throw new DepinRpcUrlNotSupportedError(raw, `unsupported scheme '${parsed.protocol}'`);
   }
 

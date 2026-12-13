@@ -64,3 +64,11 @@ describe("depinServiceId", () => {
     );
   });
 });
+
+test('WSS has a distinct DePIN identity from an HTTP endpoint on the same host', () => {
+  const socket = 'wss://wallet-testnet-wss.neurai.org/push';
+  const id = depinServiceId('xna-legacy-test', socket);
+  expect(id).toContain(socket);
+  expect(id).not.toBe(depinServiceId('xna-legacy-test', socket.replace('wss:', 'https:')));
+  expect(() => depinServiceId('xna-legacy-test', socket + '?token=x')).toThrow();
+});

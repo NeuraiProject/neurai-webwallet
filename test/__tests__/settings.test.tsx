@@ -130,3 +130,31 @@ test.each(['pagehide', 'timeout'])('recovery words close on %s and require a new
     jest.useRealTimers();
   }
 });
+
+test('WSS is the default, tokens are scoped to the endpoint and a manual RPC remains selectable', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const input = (selector: string, value: string) => {
+    const field = container.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  try {
+    await act(async () => root.render(<Settings network="xna-legacy-test"/>));
+    expect(container.textContent).toContain('wss://wallet-testnet-wss.neurai.org/push');
+    await act(async () => input('#wssToken', 'example-client-token'));
+    await act(async () => button(container, 'Save connection').click());
+    expect(JSON.stringify(localStorage)).not.toContain('example-client-token');
+    expect(sessionStorage.getItem('wallet_access:wss://wallet-testnet-wss.neurai.org/push')).toBe('example-client-token');
+    expect(sessionStorage.getItem('wallet_access:wss://wallet-main-wss.neurai.org/push')).toBeNull();
+    await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    await act(async () => input('#rpcUrl', 'https://node.example/rpc'));
+    await act(async () => button(container, 'Save connection').click());
+    expect(JSON.parse(localStorage.getItem('rpc_config')!)).toEqual({url:'https://node.example/rpc'});
+    await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    await act(async () => button(container, 'Save connection').click());
+    expect(localStorage.getItem('rpc_config')).toBeNull();
+    expect(container.textContent).toContain('Secure WebSocket');
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});

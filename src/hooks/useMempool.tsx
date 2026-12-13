@@ -5,7 +5,7 @@ import type { MempoolAsset } from "../utils";
 
 const EMPTY: MempoolAsset[] = [];
 
-export function useMempool(wallet: Wallet | null, blockCount: number) {
+export function useMempool(wallet: Wallet | null, blockCount: number, intervalMs = 10_000) {
   const [snapshot, setSnapshot] = React.useState<{ wallet: Wallet | null; entries: MempoolAsset[] }>({ wallet: null, entries: EMPTY });
   const previous = React.useRef(snapshot);
 
@@ -46,7 +46,7 @@ export function useMempool(wallet: Wallet | null, blockCount: number) {
     };
 
     addEventListener(Events.INFO__TRANSFER_IN_PROCESS, onTransfer);
-    const interval = setInterval(fetchMempool, 10000);
+    const interval = intervalMs ? setInterval(fetchMempool, intervalMs) : undefined;
     void fetchMempool();
     return () => {
       cancelled = true;
@@ -54,7 +54,7 @@ export function useMempool(wallet: Wallet | null, blockCount: number) {
       for (const timer of retries) clearTimeout(timer);
       removeEventListener(Events.INFO__TRANSFER_IN_PROCESS, onTransfer);
     };
-  }, [wallet, blockCount]);
+  }, [wallet, blockCount, intervalMs]);
 
   // Never display a previous wallet's pending amounts during a network switch.
   return wallet && snapshot.wallet === wallet ? snapshot.entries : EMPTY;

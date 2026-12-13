@@ -50,6 +50,7 @@ export function Navigator({
   wallet,
   currentRoute,
   setRoute,
+  live = false,
   navLocked = false,
   hasPassphrase = false,
   network,
@@ -58,6 +59,7 @@ export function Navigator({
   currentRoute: Routes;
   wallet: Wallet | null;
   setRoute: (route: Routes) => void;
+  live?: boolean;
   navLocked?: boolean;
   hasPassphrase?: boolean;
   network: Wallet["network"];
@@ -80,7 +82,7 @@ export function Navigator({
       {isTestnet ? "Testnet" : "Mainnet"}
     </span>
   );
-  const { syncHealth, syncHint } = useNodeStatus(wallet);
+  const { syncHealth, syncHint } = useNodeStatus(wallet, { live });
 
   const syncTone: StatusTone =
     syncHealth === "ok"

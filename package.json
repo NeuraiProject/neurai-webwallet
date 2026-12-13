@@ -6,6 +6,7 @@
   "scripts": {
     "test": "jest -c test/jest.config.js",
     "test:testnet": "jest -c test/jest.config.js --runInBand --testMatch \"**/test/testnet/*.test.ts\"",
+    "test:mainnet": "jest -c test/jest.config.js --runInBand --testMatch \"**/test/mainnet/*.test.ts\"",
     "test:regtest:depin": "jest -c test/jest.config.js --runInBand --testMatch \"**/test/regtest/depin-pq.test.ts\"",
     "test:watch": "jest -c test/jest.config.js --watch",
     "test:coverage": "jest -c test/jest.config.js --coverage",

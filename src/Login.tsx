@@ -104,8 +104,8 @@ export function Login({
               event.preventDefault();
               setShowSettings(true);
             }}
-            title="RPC settings"
-            aria-label="RPC settings"
+            title="WSS and RPC settings"
+            aria-label="WSS and RPC settings"
           >
             <div>{item.icon}</div>
           </a>

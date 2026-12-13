@@ -1,4 +1,4 @@
-import NeuraiWallet, { Wallet } from "@neuraiproject/neurai-jswallet";
+import type { Wallet } from "@neuraiproject/neurai-jswallet";
 
 // `ChainType` is not re-exported from the package's main entry, but we can
 // derive it from the public `Wallet.network` field — avoids the deep
@@ -8,8 +8,9 @@ import React from "react";
 import {
   clearStoredWalletSecrets, getStoredMnemonicRaw, storedPinMode, setMnemonicWithPin, splitMnemonicAndPassphrase, unlockBackup,
 } from "./utils/walletSecrets";
-import { loadRpcConfig, defaultRpcUrl } from "./utils/rpcConfig";
-import { guardWalletRpc, checkChain, preflightMainnet } from "./utils/walletRpc";
+import { loadRpcConfig } from "./utils/rpcConfig";
+import { startSession, type Connection } from "./connection/session";
+import { checkChain } from "./utils/walletRpc";
 import { createRoot } from "react-dom/client";
 import "./styles/tailwind.css";
 import "./styles/primitives.css";
@@ -39,7 +40,7 @@ import { Asset } from "./Asset";
 import { Sign } from "./sign/Sign";
 import { Settings } from "./Settings";
 import { IconEye, IconEyeOff, IconShield } from "./icons";
-import { isNetworkSelectable, isTestnetChain, WALLET_BUILD } from "./buildTarget";
+import { isNetworkSelectable, WALLET_BUILD } from "./buildTarget";
 import { isWalletNetwork, networkLabel } from "./networkOptions";
 
 import { Chat } from "./Chat";
@@ -74,11 +75,12 @@ function App() {
   const [pendingMnemonicData, setPendingMnemonicData] = React.useState<string | null>(null);
   const [pendingPersist, setPendingPersist] = React.useState<boolean>(true);
 
-  const [wallet, setWallet] = React.useState<null | Wallet>(null);
+  const [connection, setConnection] = React.useState<Connection | null>(null);
+  const [revision, setRevision] = React.useState(0);
+  const wallet = connection?.wallet ?? null;
   // Words made here, set with their wallet: nothing paid their silent payment code before, so its search starts at the tip.
   const [silentFromTip, setSilentFromTip] = React.useState(false);
   const [rpcError, setRpcError] = React.useState<string | null>(null);
-  const [effectiveRpcUrl, setEffectiveRpcUrl] = React.useState("");
   const [isSplashMinElapsed, setIsSplashMinElapsed] = React.useState(false);
 
   const sessionRef = React.useRef<AbortController | null>(null);
@@ -90,15 +92,18 @@ function App() {
   const navLocked = !!rpcError;
   const dataWallet = navLocked ? null : wallet;
 
-  const blockCount = useBlockCount(dataWallet);
-  const receiveAddress = useReceiveAddress(dataWallet, blockCount);
-  const balance = useBalance(dataWallet, blockCount);
+  // These consumers use the value as a refresh dependency. A reorg or
+  // mempool update must also refresh them when height has not changed.
+  const height = useBlockCount(connection?.push ? null : dataWallet);
+  const refreshKey = connection?.push ? revision : height;
+  const receiveAddress = useReceiveAddress(dataWallet, refreshKey);
+  const balance = useBalance(dataWallet, refreshKey);
 
-  const mempool = useMempool(dataWallet, blockCount);
-  const assets = useAssets(dataWallet, blockCount);
+  const mempool = useMempool(dataWallet, refreshKey, connection?.mempoolInterval ?? 0);
+  const assets = useAssets(dataWallet, refreshKey);
 
-  // On `wallet`, not `dataWallet`: an RPC hiccup must not drop the account in the middle of a payment.
-  const silentAccount = useSilentPaymentAccount(wallet, blockCount, silentFromTip);
+  // A transient HTTP health check failure keeps the current account alive.
+  const silentAccount = useSilentPaymentAccount(wallet, refreshKey, silentFromTip);
   const silentState = useSilentPayments(silentAccount);
   const silentAddresses = React.useMemo(() => silentPaymentAddresses(silentState?.payments), [silentState?.payments]);
 
@@ -182,53 +187,30 @@ function App() {
     window.addEventListener("storage", onStorage);
     const min = Number(new URLSearchParams(location.search).get("min"));
     const minAmountOfAddresses = Number.isSafeInteger(min) && min > 0 && min <= 1000 ? min : 50;
-    let retry: ReturnType<typeof setTimeout>;
-    let timeout: ReturnType<typeof setTimeout>;
-
-    async function connect() {
-      if (session.signal.aborted) return;
-      let expired = false;
-      const active = () => !expired && !session.signal.aborted;
-      timeout = setTimeout(() => {
-        expired = true;
-        setRpcError("Wallet initialization timed out. Check the RPC connection.");
-        retry = setTimeout(connect, 5000);
-      }, 10000);
-
-      try {
-        const config = loadRpcConfig() ?? { url: defaultRpcUrl(network), username: "", password: "" };
-        if (!isTestnetChain(network)) await preflightMainnet(config);
-        if (!active()) return;
-        const w = await NeuraiWallet.createInstance({
-          mnemonic, passphrase, network, minAmountOfAddresses,
-          rpc_url: config.url, rpc_username: config.username, rpc_password: config.password,
-        });
-        if (!active()) return;
-        clearTimeout(timeout);
-        w.rpc = guardWalletRpc(w.rpc, network, active);
-        w.baseCurrency ||= "XNA";
-        const made = newWordsRef.current;
-        newWordsRef.current = null;
-        const madeNow = !!made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
-        setSilentFromTip(madeNow);
-        setEffectiveRpcUrl(config.url);
-        setWallet(w);
-        setRpcError(null);
-        if (made && madeNow) void notePrivacyBirth(made.network, w.rpc, undefined, session.signal);
-      } catch (error) {
-        if (!active()) return;
-        clearTimeout(timeout);
-        setRpcError(`Failed to connect to RPC: ${formatRpcError(error)}`);
-        retry = setTimeout(connect, 15000);
-      }
+    function failed(error: unknown) {
+      setConnection(null);
+      setRpcError(formatRpcError(error));
     }
-
-    void connect();
+    try {
+      startSession({ mnemonic, passphrase, network, minAmountOfAddresses }, loadRpcConfig(), session.signal, {
+        ready(next) {
+          const made = newWordsRef.current;
+          newWordsRef.current = null;
+          const madeNow = !!made && made.network === network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
+          setSilentFromTip(madeNow);
+          setConnection(next);
+          setRpcError(null);
+          if (madeNow) void notePrivacyBirth(network, next.wallet.rpc, undefined, session.signal);
+        },
+        changed: () => setRevision(value => value + 1),
+        failed,
+      });
+    } catch (error) {
+      failed(error);
+    }
     return () => {
       window.removeEventListener("storage", onStorage);
       session.abort();
-      clearTimeout(timeout);
-      clearTimeout(retry);
     };
   }, [mnemonic, passphrase, network]);
 
@@ -241,9 +223,9 @@ function App() {
     return () => clearTimeout(t);
   }, [mnemonic]);
 
-  // If we have a wallet instance, keep a lightweight RPC health check to show/hide banner.
+  // Custom HTTP nodes have no disconnect events or WebSocket heartbeat.
   React.useEffect(() => {
-    if (!wallet) return;
+    if (!wallet || connection?.push) return;
 
     let cancelled = false;
 
@@ -278,7 +260,7 @@ function App() {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [wallet]);
+  }, [wallet, connection?.push]);
 
   function lockWallet() {
     // Reload to release the wallet, signing keys and any pending UI state.
@@ -359,7 +341,7 @@ function App() {
   }
 
   // If we don't have a wallet instance yet, render the normal shell locked to Settings.
-  if (!wallet) {
+  if (!wallet || !connection) {
     return (
       <>
 	        {rpcError && (
@@ -414,6 +396,7 @@ function App() {
         currentRoute={currentRoute}
         setRoute={setCurrentRoute}
         wallet={wallet}
+        live={connection?.push}
         navLocked={navLocked}
         hasPassphrase={!!passphrase}
         network={network}
@@ -429,7 +412,7 @@ function App() {
             assets={assets}
             mempool={mempool}
             balance={balance}
-            blockCount={blockCount}
+            blockCount={refreshKey}
             depinChatAddress={depinChatIdentity?.address ?? null}
             setRoute={setCurrentRoute}
             receiveAddress={receiveAddress}
@@ -459,7 +442,7 @@ function App() {
           {currentRoute === Routes.SWEEP && <Sweep wallet={wallet} />}
 
           {currentRoute === Routes.HISTORY && (
-            <History wallet={wallet} blockCount={blockCount} silentAddresses={silentAddresses} />
+            <History wallet={wallet} blockCount={refreshKey} silentAddresses={silentAddresses} />
           )}
 
           {currentRoute === Routes.SIGN && (
@@ -480,7 +463,7 @@ function App() {
               chain={network}
               // The endpoint the wallet is actually talking to: it cannot be
               // recovered from the Wallet instance, so it is passed down.
-              rpcUrl={effectiveRpcUrl}
+              rpcUrl={connection.url}
             />
           </div>
 

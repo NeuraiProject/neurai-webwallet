@@ -2,7 +2,8 @@ import React from "react";
 import type { Wallet } from "@neuraiproject/neurai-jswallet";
 import { ChainDetails } from "./ChainDetails";
 import { RecoveryDialog } from "./RecoveryDialog";
-import { defaultRpcUrl, loadRpcConfig, saveRpcConfig } from "./utils/rpcConfig";
+import { publicAccessId, saveAccess, serviceAccess, serviceUrl } from "./connection/service";
+import { loadRpcConfig, saveRpcConfig } from "./utils/rpcConfig";
 import { splitMnemonicAndPassphrase } from "./utils/walletSecrets";
 import { networkLabel as getNetworkLabel, isWalletNetwork } from "./networkOptions";
 
@@ -21,6 +22,22 @@ export function Settings({
   passphrase?: string;
   wallet?: Wallet | null;
 }) {
+  const resolveNetwork = (): string => {
+    const stored = localStorage.getItem("wallet_network");
+    if (isWalletNetwork(stored)) return stored;
+    const params = new URLSearchParams(window.location.search);
+    const isTestnetParam = params.get("network") === "xna-test";
+    const useLegacy = localStorage.getItem("derivation_type") === "legacy";
+    if (isTestnetParam) return useLegacy ? "xna-legacy-test" : "xna-test";
+    return useLegacy ? "xna-legacy" : "xna";
+  };
+
+  const network = activeNetwork ?? resolveNetwork();
+
+  const networkLabel = getNetworkLabel(network);
+
+  const [token, setToken] = React.useState("");
+  const accessAvailable = !!serviceAccess(network);
   const [rpcUrl, setRpcUrl] = React.useState("");
   const [rpcUsername, setRpcUsername] = React.useState("");
   const [rpcPassword, setRpcPassword] = React.useState("");
@@ -44,8 +61,15 @@ export function Settings({
     }
   }, []);
 
-  const handleSave = (custom: boolean) => {
+  const handleSave = (custom: boolean, reset = false) => {
     try {
+      if (!custom && !reset && !accessAvailable && !token.trim()) {
+        throw new Error("Enter a WSS access token or select a custom RPC server.");
+      }
+      if (!custom && (reset || token.trim())) {
+        saveAccess(network, reset ? "" : token);
+      }
+      setToken("");
       saveRpcConfig(custom ? { url: rpcUrl, username: rpcUsername.trim(), password: rpcPassword } : null);
       if (!custom) {
         setRpcUrl("");
@@ -55,7 +79,7 @@ export function Settings({
       }
       setConnectionError("");
       setSaveSuccess(true);
-      if (confirm("RPC settings saved. Reload now to apply the connection?")) window.location.reload();
+      if (mnemonic && confirm("Connection saved. Reload now to apply it?")) window.location.reload();
     } catch (error) {
       setSaveSuccess(false);
       setConnectionError(error instanceof Error ? error.message : "Cannot save RPC settings.");
@@ -63,22 +87,8 @@ export function Settings({
   };
 
   const handleReset = () => {
-    if (confirm("Restore the default RPC connection?")) handleSave(false);
+    if (confirm("Restore WSS and clear the access token for this network in this tab?")) handleSave(false, true);
   };
-
-  const resolveNetwork = (): string => {
-    const stored = localStorage.getItem("wallet_network");
-    if (isWalletNetwork(stored)) return stored;
-    const params = new URLSearchParams(window.location.search);
-    const isTestnetParam = params.get("network") === "xna-test";
-    const useLegacy = localStorage.getItem("derivation_type") === "legacy";
-    if (isTestnetParam) return useLegacy ? "xna-legacy-test" : "xna-test";
-    return useLegacy ? "xna-legacy" : "xna";
-  };
-
-  const network = activeNetwork ?? resolveNetwork();
-
-  const networkLabel = getNetworkLabel(network);
 
   const { mnemonic: mnemonicOnly, passphrase: embeddedPassphrase } = splitMnemonicAndPassphrase(mnemonic ?? "");
   const walletPassphrase = passphrase || embeddedPassphrase;
@@ -108,8 +118,8 @@ export function Settings({
         <div className="neurai-stack min-w-0">
         <section className="neurai-card neurai-stack min-w-0" aria-labelledby="settings-rpc-title">
           <div>
-            <h3 id="settings-rpc-title" className="neurai-card__title">RPC connection</h3>
-            <p className="neurai-hint mb-0">Choose the server used to connect to Neurai.</p>
+            <h3 id="settings-rpc-title" className="neurai-card__title">Wallet connection</h3>
+            <p className="neurai-hint mb-0">Use live WebSocket updates or connect to a custom RPC server.</p>
           </div>
           <form onSubmit={event => { event.preventDefault(); handleSave(useCustomRPC); }} className="neurai-stack">
             <label className="flex items-center justify-between gap-4 rounded-xl border border-base-300 p-4 cursor-pointer">
@@ -133,16 +143,23 @@ export function Settings({
                 </div>
               </div>
             </> : <div className="rounded-xl border border-base-300 bg-base-100 p-4 min-w-0">
-              <p className="neurai-eyebrow mb-2">Default server</p>
-              <p className="font-mono text-sm break-all m-0">{defaultRpcUrl(network)}</p>
+              <p className="neurai-eyebrow mb-2">Secure WebSocket · {networkLabel}</p>
+              <p className="font-mono text-sm break-all m-0">{serviceUrl(network)}</p>
+              <label className="neurai-label mt-3" htmlFor="wssToken">WSS access token</label>
+              <input id="wssToken" type="password" className="neurai-input" autoComplete="off" spellCheck={false}
+                placeholder={accessAvailable ? "Configured · leave blank to keep" : "Enter the service token"}
+                value={token} onChange={event => setToken(event.target.value)} />
+              <p className="neurai-hint mb-0">Tokens entered here stay in this tab for this network.
+                {publicAccessId(network) ? " This build includes a public client ID." : ""}
+              </p>
             </div>}
-            <p className="text-sm text-base-content/70 m-0">Use a Neurai-compatible HTTPS server. HTTP is supported for local nodes. Changing the connection requires reloading the wallet.</p>
+            {useCustomRPC && <p className="text-sm text-base-content/70 m-0">Use HTTPS or a local HTTP node. Custom RPC replaces WSS until you restore the default connection.</p>}
             <div className="flex flex-col sm:flex-row gap-2 border-t border-base-300 pt-4">
               <button type="submit" className="neurai-btn--primary">Save connection</button>
               <button type="button" className="neurai-btn--secondary" onClick={handleReset}>Restore defaults</button>
             </div>
             {connectionError && <p role="alert" className="text-error">{connectionError}</p>}
-            {saveSuccess && <p role="status" className="rounded-xl bg-success/10 text-success px-3 py-2 text-sm m-0">Connection settings saved.</p>}
+            {saveSuccess && <p role="status" className="rounded-xl bg-success/10 text-success px-3 py-2 text-sm m-0">Connection settings saved.{mnemonic ? " Reload to apply changes." : ""}</p>}
           </form>
         </section>
           {showWalletSection && <section className="neurai-card neurai-stack min-w-0 flex-1" aria-labelledby="settings-wallet-title">

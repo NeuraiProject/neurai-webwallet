@@ -1,6 +1,6 @@
 # Neurai WebWallet
 
-Open-source, non-custodial web wallet for Neurai (XNA). Key derivation and transaction signing run in the browser; the wallet connects to a Neurai RPC server for blockchain data and transaction broadcasting.
+Open-source, non-custodial web wallet for Neurai (XNA). Key derivation and transaction signing run in the browser. The wallet connects to Neurai Wallet Services over WSS by default. You can also configure a custom HTTP RPC node.
 
 The application version is defined in [package.json](package.json). The header displays this version and the build date, and the footer displays the version.
 
@@ -12,7 +12,7 @@ The application version is defined in [package.json](package.json). The header d
 - Display pending transactions below the header across wallet sections.
 - See the receive address on the home page, copy it with a click and scan the inline QR with black dots and a small Neurai logo. Click the QR to enlarge it.
 - Handle XNA amounts using exact decimal strings and integer satoshis, including amounts beyond JavaScript's safe integer range.
-- Configure a custom RPC server and inspect its reported chain, block height, headers, difficulty, verification progress and best block hash in Settings.
+- Choose WSS or a custom RPC server and inspect its reported chain, block height, headers, difficulty, verification progress and best block hash in Settings.
 - View recovery words in a PIN-protected dialog. Closing it requires a new PIN verification on the next opening.
 - DePIN chat on testnet with classic and post-quantum pools. See [DePIN chat](#depin-chat).
 - Silent payments (NIP-047) on testnet: receive with a reusable `tnsp1…` payment code on ECDSA witness wallets, and pay a code from any testnet wallet. See [Silent payments](#silent-payments).
@@ -97,18 +97,26 @@ Changing `version` in `package.json` on `master` publishes a GitHub release (`.g
 
 The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unreleased` when there is none. The run can also be started from **Actions → Release → Run workflow** on `master`. The zips do not include the Privacy Pool proving files, which are installed separately as described in [Privacy Pool](#privacy-pool).
 
-## RPC connection
+## Wallet connection
 
-Default endpoints configured by the application:
-
-| Chain | RPC endpoint |
+| Chain | Default WebSocket service |
 | --- | --- |
-| Mainnet | `https://rpc-main.neurai.org/rpc` |
-| Testnet | `https://rpc-testnet.neurai.org/rpc` |
+| Mainnet | `wss://wallet-main-wss.neurai.org/push` |
+| Testnet | `wss://wallet-testnet-wss.neurai.org/push` |
 
-In **Settings → RPC connection**, enable a custom server and enter its full URL, plus optional username and password. Save and reload to apply the change. **Restore defaults** removes the custom configuration.
+### WebSocket access
 
-The custom RPC override is shared across networks in this browser, so check its chain when switching wallets. A testnet wallet verifies the node's genesis block (`000000c710413a4265a996d30c86043aedef6a563900f1bc43fea61d5b2dc77d`, the testnet reset of 2026-11-05) before scanning addresses and refuses a node of the previous testnet chain. Both chains are checked again before broadcasting, and the wallet compares the returned transaction ID with the locally computed one.
+Select a network and open **Settings → Wallet connection**. If the deployment has no public client ID, enter the service's **WSS access token** and save. You can do this before signing in. The token stays in session storage for this endpoint and tab. A locked wallet closes the connection and retains that tab's configuration. **Restore defaults** clears the custom RPC override and the selected network's session token.
+
+For a static deployment, the optional Parcel build variables `NEURAI_PUBLIC_WSS_MAINNET_TOKEN` and `NEURAI_PUBLIC_WSS_TESTNET_TOKEN` are **public client IDs visible to everyone who downloads the build**. Only use IDs intended for distribution. Keep private credentials and integration-test tokens out of these variables. To deploy different services, update [service.ts](src/connection/service.ts) and the explicit WSS origins in the [content security policy](public/index.html) together.
+
+The wallet uses one socket per unlocked tab. It verifies `wss/2`, exact amounts, the expected network and genesis, the advertised RPC methods and the actual block zero before revealing addresses. Address subscriptions include change addresses. This lets the service associate those addresses with one session. Subscriptions, chain tips and reorganizations trigger a refresh. If a subscription limit is reached, the wallet refreshes over the same socket every 30 seconds. When asset mempool notifications are unavailable it also checks pending transactions every minute.
+
+Wallet reads use `rpc.call`, signed DePIN messages use `depin.*` and broadcasts use `tx.broadcast`. The client checks the chain again before publishing and verifies the returned transaction ID locally. After a disconnect, it rejects outstanding calls, reconnects with increasing delays and renews subscriptions. It never automatically resends a transaction. If a reply was lost, check history before retrying.
+
+### Custom RPC
+
+Enable **Use custom RPC server** in **Settings → Wallet connection**, enter the URL and optional username and password, then save. Reload an open wallet to apply changes. Existing custom RPC settings remain active across upgrades and apply to both networks. To return to WSS while keeping a session token, uncheck the option and save. Neither mode automatically switches to the other on failure.
 
 Use HTTPS for remote nodes. HTTP is allowed for `localhost` and `127.0.0.1`. The endpoint must support browser access and the required RPC calls. Use separate sign-in fields and keep secrets out of URL paths, which can be stored in endpoint and DePIN records. DePIN requires a URL without a query string.
 
@@ -121,7 +129,7 @@ Network details are fetched from the active wallet's RPC using `getblockchaininf
 Legacy and ECDSA witness wallets keep their dedicated Legacy chat address at `m/44'/1'/100'/0/0`. Strict PQ wallets use `m_pq/100'/1'/100'/0'/0'`. Hold a valid token from the pool at the address shown in Chat.
 
 - **Classic pools (RPC 6)** accept the Legacy chat address. A spend reveals its public key. The optional burn action uses the testnet burn address.
-- **PQ pools (RPC 7)** accept both chat addresses and use ML-KEM-768 for message encryption. Select a compatible endpoint under **Settings → RPC connection**. Fund the chat address with one confirmed plain XNA coin, then choose **Register ML-KEM reception key**. Review the fee before publishing. The transaction publicly links the address to DePIN and returns the change to that address. The first confirmed key is permanent. The same words and passphrase recover it.
+- **PQ pools (RPC 7)** accept both chat addresses and use ML-KEM-768 for message encryption. Select a compatible endpoint under **Settings → Wallet connection**. Fund the chat address with one confirmed plain XNA coin, then choose **Register ML-KEM reception key**. Review the fee before publishing. The transaction publicly links the address to DePIN and returns the change to that address. The first confirmed key is permanent. The same words and passphrase recover it.
 
 The wallet verifies the pool descriptor and pins the pool identity on first contact. A subsequent change of identity or mode blocks messaging. The RPC server must support the pool's protocol, including `depingetkemkeys` for RPC 7. The node needs the public key, address and transaction indexes for registration.
 
@@ -161,9 +169,14 @@ npm run test:coverage
 
 The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, silent payments, recovery PIN verification, Settings, pending transactions, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
 
-### Optional testnet and regtest integration
+### Optional live services and regtest integration
 
-`npm run test:testnet` performs read-only checks against the public RPC. It verifies the genesis, asset marker, pinned C7 birth block, pool updates, silent payment index and signed DePIN responses.
+The opt-in integration tests use fresh addresses and read-only requests. Set test tokens in the environment of the test process. Avoid committing them or including them in shell history.
+
+- `npm run test:testnet` uses `TEST_WSS_TESTNET_TOKEN`. It checks wallet discovery, subscriptions, the genesis, asset marker, pinned C7 birth block, pool updates, silent payment index and signed DePIN responses.
+- `npm run test:mainnet` uses `TEST_WSS_MAINNET_TOKEN`. It checks wallet discovery, subscriptions, the genesis, balances, mempool, UTXOs, history and address validation.
+
+The offline suite simulates transaction funding, broadcast receipts and lost replies. No live test broadcasts funds.
 
 `NEURAI_REGTEST_CONTAINER=your-regtest-container npm run test:regtest:depin` starts a disposable PQ pool and tests registration, group messages and private replies with Legacy and strict PQ holders. Use a dedicated container with Python 3, the daemon and CLI paths below, a free loopback port 19444 and a node supporting RPC 7 and ML-KEM-768. The test substitutes the regtest genesis only inside Jest.
 

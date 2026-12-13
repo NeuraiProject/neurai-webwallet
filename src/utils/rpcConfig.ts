@@ -1,12 +1,6 @@
-import { isTestnetChain } from "../buildTarget";
-
 const CONFIG = "rpc_config";
 const SESSION = "rpc_connection";
 export type RpcConfig = { url: string; username: string; password: string };
-
-export function defaultRpcUrl(network: string) {
-  return isTestnetChain(network) ? "https://rpc-testnet.neurai.org/rpc" : "https://rpc-main.neurai.org/rpc";
-}
 
 function parseConfig(value: unknown): RpcConfig {
   const config = value as Partial<RpcConfig> | null;

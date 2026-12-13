@@ -4,6 +4,7 @@ import { Wallet } from "@neuraiproject/neurai-jswallet";
 export type SyncHealth = "unknown" | "offline" | "syncing" | "ok";
 
 type UseNodeStatusOptions = {
+  live?: boolean;
   intervalMs?: number;
   timeoutMs?: number;
 };
@@ -22,6 +23,7 @@ export function useNodeStatus(wallet: Wallet | null, options?: UseNodeStatusOpti
   const [syncHealth, setSyncHealth] = React.useState<SyncHealth>("unknown");
   const [syncHint, setSyncHint] = React.useState("Checking RPC connectivity and node sync status…");
 
+  const live = options?.live;
   const intervalMs = options?.intervalMs ?? DEFAULT_INTERVAL;
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT;
 
@@ -32,6 +34,13 @@ export function useNodeStatus(wallet: Wallet | null, options?: UseNodeStatusOpti
       return;
     }
 
+    // WSS only hands out a wallet after the node confirms sync. A syncing
+    // notification or failed heartbeat immediately invalidates that session.
+    if (live) {
+      setSyncHealth("ok");
+      setSyncHint("WSS connected • Node synced");
+      return;
+    }
     let cancelled = false;
 
     const withTimeout = async <T,>(promise: Promise<T>) => {
@@ -104,7 +113,7 @@ export function useNodeStatus(wallet: Wallet | null, options?: UseNodeStatusOpti
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [intervalMs, timeoutMs, wallet]);
+  }, [intervalMs, timeoutMs, wallet, live]);
 
   return { syncHealth, syncHint };
 }
