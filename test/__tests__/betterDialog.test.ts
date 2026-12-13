@@ -22,3 +22,19 @@ test('ordinary confirmations have no mainnet warning and keep the default action
   (dialog.querySelector('[data-action=ok]') as HTMLButtonElement).click();
   await expect(result).resolves.toBe(true);
 });
+
+test('Escape cancels rather than rejecting and confirmation is never the default focus', async () => {
+  const result = betterConfirm('Confirm', 'Send?');
+  expect(document.activeElement?.getAttribute('data-action')).toBe('cancel');
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  await expect(result).resolves.toBe(false);
+  expect(document.querySelector('dialog')).toBeNull();
+});
+
+test('closing a wallet cancels its pending sweep confirmation', async () => {
+  const controller = new AbortController();
+  const result = betterConfirm('Confirm', 'Send?', {signal: controller.signal});
+  controller.abort();
+  await expect(result).resolves.toBe(false);
+  expect(document.querySelector('dialog')).toBeNull();
+});

@@ -50,18 +50,17 @@ const libraryBirth = async (rpc: Rpc): Promise<PrivacyBirth> => (await import('@
 
 /** Takes the birth block of words just made here from the wallet's node and keeps it. False when the node did not
  * answer in time: the words then have no birth block, and their first sync searches the whole pool history. */
-export async function notePrivacyBirth(network: string, rpc: Rpc, birthOf: (rpc: Rpc) => Promise<PrivacyBirth> = libraryBirth): Promise<boolean> {
+export async function notePrivacyBirth(network: string, rpc: Rpc, birthOf: (rpc: Rpc) => Promise<PrivacyBirth> = libraryBirth, signal?: AbortSignal): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const birth = await Promise.race([
       birthOf(rpc),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('the node did not answer')), BIRTH_TIMEOUT_MS); }),
     ]);
-    if (!isBirth(birth)) return false;
+    if (signal?.aborted || !isBirth(birth)) return false;
     write(network, { ...read(network), birth: { height: birth.height, hash: birth.hash } });
     return true;
-  } catch (e) {
-    console.debug('[privacy] no birth block for the new words', e);
+  } catch {
     return false;
   } finally {
     if (timer) clearTimeout(timer);

@@ -4,17 +4,12 @@ import NeuraiWallet, { Wallet } from "@neuraiproject/neurai-jswallet";
 // derive it from the public `Wallet.network` field — avoids the deep
 // `/dist/Types` import that bypasses the package's `exports` map.
 type ChainType = Wallet["network"];
-console.log("NeuraiWallet", !!NeuraiWallet);
 import React from "react";
 import {
-  clearStoredWalletSecrets,
-  decryptStoredMnemonicDataWithPin,
-  getStoredMnemonicRaw,
-  hasStoredMnemonic,
-  isStoredMnemonicPinProtected,
-  setMnemonicWithPin,
-  splitMnemonicAndPassphrase,
-} from "./utils";
+  clearStoredWalletSecrets, getStoredMnemonicRaw, storedPinMode, setMnemonicWithPin, splitMnemonicAndPassphrase, unlockBackup,
+} from "./utils/walletSecrets";
+import { loadRpcConfig, defaultRpcUrl } from "./utils/rpcConfig";
+import { guardWalletRpc, checkChain, preflightMainnet } from "./utils/walletRpc";
 import { createRoot } from "react-dom/client";
 import "./styles/tailwind.css";
 import "./styles/primitives.css";
@@ -45,10 +40,8 @@ import { Sign } from "./sign/Sign";
 import { Settings } from "./Settings";
 import { IconEye, IconEyeOff, IconShield } from "./icons";
 import { isNetworkSelectable, isTestnetChain, WALLET_BUILD } from "./buildTarget";
-import { isWalletNetwork } from "./networkOptions";
+import { isWalletNetwork, networkLabel } from "./networkOptions";
 
-const DEFAULT_RPC_MAINNET = "https://rpc-main.neurai.org/rpc";
-const DEFAULT_RPC_TESTNET = "https://rpc-testnet.neurai.org/rpc";
 import { Chat } from "./Chat";
 import { IoT } from "./IoT";
 import { useMempool } from "./hooks/useMempool";
@@ -63,25 +56,6 @@ import {
 } from "./utils/depinChatIdentity";
 
 const neuraiLogo = new URL("../public/neurai-xna-logo.png", import.meta.url);
-
-let _mnemonic =
-  "sight rate burger maid melody slogan attitude gas account sick awful hammer";
-
-type WalletConfig = {
-  minAmountOfAddresses: number;
-  mnemonic: string;
-  network: ChainType;
-  passphrase?: string;
-  rpc_url?: string;
-  rpc_username?: string;
-  rpc_password?: string;
-};
-
-type RpcConfig = {
-  url?: string;
-  username?: string;
-  password?: string;
-};
 
 //Set Dark or Light mode if store.
 const theme = localStorage.getItem("data-theme");
@@ -104,10 +78,10 @@ function App() {
   // Words made here, set with their wallet: nothing paid their silent payment code before, so its search starts at the tip.
   const [silentFromTip, setSilentFromTip] = React.useState(false);
   const [rpcError, setRpcError] = React.useState<string | null>(null);
-  const [isRpcTimeout, setIsRpcTimeout] = React.useState(false);
+  const [effectiveRpcUrl, setEffectiveRpcUrl] = React.useState("");
   const [isSplashMinElapsed, setIsSplashMinElapsed] = React.useState(false);
 
-  const walletInitInFlightRef = React.useRef(false);
+  const sessionRef = React.useRef<AbortController | null>(null);
   // Words made here, from the Login submission to their first wallet instance: the private wallet takes its birth
   // block from the node then, so it never searches older pool history for their notes.
   const pendingCreatedAtRef = React.useRef<number | null>(null);
@@ -163,8 +137,7 @@ function App() {
     if (!isDepinChatSupportedNetwork(network)) return null;
     try {
       return deriveDepinChatIdentity({ network, mnemonic, passphrase, account: 100, index: 0 });
-    } catch (e) {
-      console.warn('Failed to derive DePIN chat identity:', e);
+    } catch {
       return null;
     }
   }, [mnemonic, passphrase, network]);
@@ -182,22 +155,8 @@ function App() {
     // to lose the freshly-generated words.
     if (pendingMnemonicData) return;
 
-    // If there is a stored mnemonic for the current network, require PIN
-    // setup/unlock. When the user switches network in the Login picker, this
-    // re-runs and reflects the new network's storage state.
-    if (!hasStoredMnemonic(network)) {
-      setPinGateMode(null);
-      return;
-    }
-
     setPinGateError(null);
-    if (isStoredMnemonicPinProtected(network)) {
-      setPinGateMode("unlock");
-    } else {
-      // Stored mnemonic exists but is not PIN-protected (legacy). We'll prompt for PIN creation
-      // and migrate it once the user confirms.
-      setPinGateMode("setup");
-    }
+    setPinGateMode(storedPinMode(network));
   }, [mnemonic, network, pendingMnemonicData]);
 
   React.useEffect(() => {
@@ -206,112 +165,72 @@ function App() {
     }
   }, [navLocked, currentRoute]);
 
-  const minAmountOfAddresses: number = React.useMemo(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const v = searchParams.get("min");
-    if (v && isFinite(parseInt(v)) === true) {
-      return parseInt(v);
-    }
-    return 50;
-  }, []);
-
-  const buildWalletConfig = React.useCallback((): WalletConfig => {
-    const walletConfig: WalletConfig = {
-      minAmountOfAddresses,
-      mnemonic,
-      network,
-    };
-
-    if (passphrase) {
-      walletConfig.passphrase = passphrase;
-    }
-
-    const savedRpcConfig = localStorage.getItem("rpc_config");
-    if (savedRpcConfig) {
-      try {
-        const rpcConfig = JSON.parse(savedRpcConfig) as RpcConfig;
-        if (rpcConfig && rpcConfig.url) {
-          walletConfig.rpc_url = rpcConfig.url;
-          if (rpcConfig.username) {
-            walletConfig.rpc_username = rpcConfig.username;
-          }
-          if (rpcConfig.password) {
-            walletConfig.rpc_password = rpcConfig.password;
-          }
-          console.log("Using custom RPC server:", rpcConfig.url);
-        }
-      } catch (error) {
-        console.error("Error loading custom RPC config:", error);
-      }
-      } else {
-        walletConfig.rpc_url = isTestnetChain(network) ? DEFAULT_RPC_TESTNET : DEFAULT_RPC_MAINNET;
-    }
-
-    return walletConfig;
-  }, [minAmountOfAddresses, mnemonic, network, passphrase]);
-
-  // Derived from the very config the wallet is built with, so the pinned pool is
-  // always attributed to the endpoint actually in use.
-  const effectiveRpcUrl = React.useMemo(() => buildWalletConfig().rpc_url ?? "", [buildWalletConfig]);
-
-  const ensureWalletDefaults = React.useCallback((instance: Wallet) => {
-    if (!instance.baseCurrency) {
-      instance.baseCurrency = "XNA";
-    }
-  }, []);
-
-
-  const tryInitWallet = React.useCallback(() => {
+  // One lifecycle owns all attempts for these words. A late RPC reply after
+  // a timeout, reset or sign-out must never reopen the previous wallet.
+  React.useEffect(() => {
     if (!mnemonic) return;
-    if (walletInitInFlightRef.current) return;
-    if (wallet) return;
+    const session = new AbortController();
+    sessionRef.current = session;
+    const saved = getStoredMnemonicRaw(network)?.value;
+    // A replacement or removal in another tab invalidates this session.
+    const onStorage = () => {
+      if (getStoredMnemonicRaw(network)?.value !== saved) {
+        session.abort();
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    const min = Number(new URLSearchParams(location.search).get("min"));
+    const minAmountOfAddresses = Number.isSafeInteger(min) && min > 0 && min <= 1000 ? min : 50;
+    let retry: ReturnType<typeof setTimeout>;
+    let timeout: ReturnType<typeof setTimeout>;
 
-    walletInitInFlightRef.current = true;
+    async function connect() {
+      if (session.signal.aborted) return;
+      let expired = false;
+      const active = () => !expired && !session.signal.aborted;
+      timeout = setTimeout(() => {
+        expired = true;
+        setRpcError("Wallet initialization timed out. Check the RPC connection.");
+        retry = setTimeout(connect, 5000);
+      }, 10000);
 
-    // Set a global timeout for wallet initialization
-    let initTimeout: ReturnType<typeof setTimeout> | null = null;
-    let isTimedOut = false;
+      try {
+        const config = loadRpcConfig() ?? { url: defaultRpcUrl(network), username: "", password: "" };
+        if (!isTestnetChain(network)) await preflightMainnet(config);
+        if (!active()) return;
+        const w = await NeuraiWallet.createInstance({
+          mnemonic, passphrase, network, minAmountOfAddresses,
+          rpc_url: config.url, rpc_username: config.username, rpc_password: config.password,
+        });
+        if (!active()) return;
+        clearTimeout(timeout);
+        w.rpc = guardWalletRpc(w.rpc, network, active);
+        w.baseCurrency ||= "XNA";
+        const made = newWordsRef.current;
+        newWordsRef.current = null;
+        const madeNow = !!made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
+        setSilentFromTip(madeNow);
+        setEffectiveRpcUrl(config.url);
+        setWallet(w);
+        setRpcError(null);
+        if (made && madeNow) void notePrivacyBirth(made.network, w.rpc, undefined, session.signal);
+      } catch (error) {
+        if (!active()) return;
+        clearTimeout(timeout);
+        setRpcError(`Failed to connect to RPC: ${formatRpcError(error)}`);
+        retry = setTimeout(connect, 15000);
+      }
+    }
 
-    initTimeout = setTimeout(() => {
-      isTimedOut = true;
-      setIsRpcTimeout(true);
-      setRpcError(
-        "Wallet initialization timeout. Cannot connect to RPC server - the URL might be invalid or the server is not responding."
-      );
-      walletInitInFlightRef.current = false;
-    }, 10000);
-
-    const walletConfig = buildWalletConfig();
-
-    NeuraiWallet.createInstance(walletConfig)
-      .then((w) => {
-        if (!isTimedOut) {
-          ensureWalletDefaults(w);
-          const made = newWordsRef.current;
-          newWordsRef.current = null;
-          // Only right after the words were made: words that waited longer could have received payments elsewhere.
-          const madeNow = !!made && made.network === w.network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
-          setSilentFromTip(madeNow);
-          setWallet(w);
-          setRpcError(null);
-          setIsRpcTimeout(false);
-          if (made && madeNow) {
-            void notePrivacyBirth(made.network, (method, params) => w.rpc(method, params as any[]));
-          }
-        }
-      })
-      .catch((err) => {
-        if (!isTimedOut) {
-          console.error("Failed to create wallet instance:", err);
-          setRpcError(`Failed to connect to RPC: ${formatRpcError(err)}`);
-          setIsRpcTimeout(true);
-        }
-      })
-      .finally(() => {
-        if (initTimeout) clearTimeout(initTimeout);
-        walletInitInFlightRef.current = false;
-      });
-  }, [buildWalletConfig, mnemonic, wallet]);
+    void connect();
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      session.abort();
+      clearTimeout(timeout);
+      clearTimeout(retry);
+    };
+  }, [mnemonic, passphrase, network]);
 
   // Keep the initial splash visible for at least 2 seconds.
   React.useEffect(() => {
@@ -321,27 +240,6 @@ function App() {
     const t = setTimeout(() => setIsSplashMinElapsed(true), 2000);
     return () => clearTimeout(t);
   }, [mnemonic]);
-
-  //At startup init wallet
-  React.useEffect(() => {
-    if (!mnemonic) {
-      return;
-    }
-    // One initial attempt
-    tryInitWallet();
-  }, [mnemonic, passphrase]);
-
-  // Keep trying to (re)connect while wallet is not available.
-  React.useEffect(() => {
-    if (!mnemonic) return;
-    if (wallet) return;
-
-    const intervalId = setInterval(() => {
-      tryInitWallet();
-    }, 15000);
-
-    return () => clearInterval(intervalId);
-  }, [mnemonic, tryInitWallet, wallet]);
 
   // If we have a wallet instance, keep a lightweight RPC health check to show/hide banner.
   React.useEffect(() => {
@@ -363,19 +261,12 @@ function App() {
 
     const ping = async () => {
       try {
-        await withTimeout(wallet.rpc("getblockchaininfo", []), 4500);
+        await withTimeout(checkChain(wallet.rpc, wallet.network), 4500);
         if (cancelled) return;
         setRpcError(null);
-        setIsRpcTimeout(false);
       } catch (error) {
         if (cancelled) return;
         const msg = formatRpcError(error);
-
-        // If the RPC is reachable but disallows the method, don't treat it as offline.
-        const lower = msg.toLowerCase();
-        if (lower.includes("whitelist") || lower.includes("not in whitelist")) {
-          return;
-        }
 
         setRpcError(msg.startsWith("RPC") ? msg : `RPC error: ${msg}`);
       }
@@ -389,113 +280,58 @@ function App() {
     };
   }, [wallet]);
 
-  if (!mnemonic) {
-    // If user just submitted a mnemonic in Login, we gate with a PIN setup dialog.
-    if (pendingMnemonicData && pinGateMode === "setup") {
-      return (
-        <PinDialog
-          mode="setup"
-          error={pinGateError}
-          onCancel={() => {
-            setPendingMnemonicData(null);
-            setPinGateError(null);
-            setPinGateMode(null);
-          }}
-          onReset={() => {
-            const ok = confirm(
-              "Reset wallet? This will remove the wallet data stored in this browser for the current network. You will need your mnemonic to restore it."
-            );
-            if (!ok) return;
-            silentAccount?.dispose();
-            clearStoredWalletSecrets(network);
-            setWallet(null);
-            setMnemonic("");
-            setPassphrase("");
-            setCurrentRoute(Routes.HOME);
-            setPendingMnemonicData(null);
-            setPinGateMode(null);
-            setPinGateError(null);
-          }}
-          onSubmit={(pin) => {
-            setPinGateError(null);
-            void (async () => {
-              try {
-                await setMnemonicWithPin(pendingMnemonicData, pin, {
-                  persist: pendingPersist,
-                  network,
-                });
-                // New words for this network: what was kept for the previous ones does not apply to them.
-                forgetPrivacyWallet(network);
-                newWordsRef.current = pendingCreatedAtRef.current === null ? null : { network, at: pendingCreatedAtRef.current };
-                pendingCreatedAtRef.current = null;
-                const { mnemonic: m, passphrase: p } = splitMnemonicAndPassphrase(pendingMnemonicData);
-                setMnemonic(m);
-                setPassphrase(p);
-                setPendingMnemonicData(null);
-              } catch (error) {
-                setPinGateError(error instanceof Error ? error.message : "Failed to save encrypted wallet");
-              }
-            })();
-          }}
-        />
-      );
-    }
+  function lockWallet() {
+    // Reload to release the wallet, signing keys and any pending UI state.
+    sessionRef.current?.abort();
+    silentAccount?.dispose();
+    window.location.reload();
+  }
 
-    // If a stored mnemonic exists, show unlock/setup dialog.
+  function removeWallet() {
+    if (!confirm("Remove the saved wallet for this network? You will need the recovery words and any additional passphrase to restore it.")) return;
+    clearStoredWalletSecrets(network);
+    lockWallet();
+  }
+
+  if (!mnemonic) {
     if (pinGateMode) {
       return (
         <PinDialog
+          key={network + pinGateMode}
+          network={network}
           mode={pinGateMode}
           error={pinGateError}
           onCancel={() => {
-            // Keep the user on the gate; cancel just clears errors.
             setPinGateError(null);
+            if (pendingMnemonicData) {
+              setPendingMnemonicData(null);
+              pendingCreatedAtRef.current = null;
+              setPinGateMode(null);
+            }
           }}
-          onReset={() => {
-            const ok = confirm(
-              "Reset wallet? This will remove the wallet data stored in this browser for the current network. You will need your mnemonic to restore it."
-            );
-            if (!ok) return;
-            silentAccount?.dispose();
-            clearStoredWalletSecrets(network);
-            setWallet(null);
-            setMnemonic("");
-            setPassphrase("");
-            setCurrentRoute(Routes.HOME);
-            setPendingMnemonicData(null);
-            setPinGateMode(null);
+          onReset={pendingMnemonicData ? undefined : removeWallet}
+          onSubmit={async pin => {
             setPinGateError(null);
-          }}
-          onSubmit={(pin) => {
-            setPinGateError(null);
-            void (async () => {
-              try {
-                const plaintext = await decryptStoredMnemonicDataWithPin(pin, network);
-                if (!plaintext) {
-                  const stored = getStoredMnemonicRaw(network);
-                  const raw = stored?.value || "";
-                  if (raw && !raw.includes(" ")) {
-                    setPinGateError("Unsupported wallet format. Please use Reset wallet.");
-                  } else {
-                    setPinGateError("Invalid PIN or corrupted wallet data");
-                  }
-                  return;
+            try {
+              if (pendingMnemonicData) {
+                if (storedPinMode(network) !== null) {
+                  throw new Error("A wallet is already saved on this network. Reload to unlock it.");
                 }
-
-                // If we were in setup mode, migrate plaintext storage into pin-v2.
-                if (pinGateMode === "setup") {
-                  const stored = getStoredMnemonicRaw(network);
-                  const persist = stored?.location === "local";
-                  await setMnemonicWithPin(plaintext, pin, { persist, network });
-                }
-
-                const { mnemonic: m, passphrase: p } = splitMnemonicAndPassphrase(plaintext);
-                setMnemonic(m);
-                setPassphrase(p);
-              } catch (error) {
-                setPinGateError(error instanceof Error ? error.message : "Failed to decrypt wallet data");
+                await setMnemonicWithPin(pendingMnemonicData, pin, { persist: pendingPersist, network });
+                forgetPrivacyWallet(network);
+                newWordsRef.current = pendingCreatedAtRef.current === null ? null : { network, at: pendingCreatedAtRef.current };
+                pendingCreatedAtRef.current = null;
               }
-            })();
+              const secret = pendingMnemonicData
+                ? splitMnemonicAndPassphrase(pendingMnemonicData)
+                : await unlockBackup(pin, network, pinGateMode);
+              setMnemonic(secret.mnemonic);
+              setPassphrase(secret.passphrase);
+              setPendingMnemonicData(null);
+              setPinGateMode(null);
+            } catch (error) {
+              setPinGateError(error instanceof Error ? error.message : "Cannot open the saved wallet.");
+            }
           }}
         />
       );
@@ -521,18 +357,6 @@ function App() {
   if (!isSplashMinElapsed) {
     return <Loader />;
   }
-
-  const signOut = () => {
-    if (confirm("Are you sure you want to sign out?")) {
-      // Stopped first: a write it has in flight would bring back the record being dropped.
-      silentAccount?.dispose();
-      clearStoredWalletSecrets(network);
-      setWallet(null);
-      setMnemonic("");
-      setPassphrase("");
-      setCurrentRoute(Routes.HOME);
-    }
-  };
 
   // If we don't have a wallet instance yet, render the normal shell locked to Settings.
   if (!wallet) {
@@ -561,7 +385,8 @@ function App() {
           <div className="rebel-content-container__content">
             <Settings
               wallet={dataWallet}
-              signOut={signOut}
+              lockWallet={lockWallet}
+              signOut={removeWallet}
               mnemonic={mnemonic}
               network={network}
               passphrase={passphrase}
@@ -664,7 +489,8 @@ function App() {
           {currentRoute === Routes.SETTINGS && (
             <Settings
               wallet={dataWallet}
-              signOut={signOut}
+              lockWallet={lockWallet}
+              signOut={removeWallet}
               mnemonic={mnemonic}
               network={network}
               passphrase={passphrase}
@@ -684,18 +510,21 @@ const root = createRoot(container!);
 root.render(<App />);
 
 function PinDialog({
+  network,
   mode,
   error,
   onCancel,
   onReset,
   onSubmit,
 }: {
+  network: string;
   mode: "setup" | "unlock";
   error: string | null;
   onCancel: () => void;
-  onReset: () => void;
-  onSubmit: (pin: string) => void;
+  onReset?: () => void;
+  onSubmit: (pin: string) => Promise<void>;
 }) {
+  const [busy, setBusy] = React.useState(false);
   const [pin1, setPin1] = React.useState("");
   const [pin2, setPin2] = React.useState("");
   const [caps, setCaps] = React.useState(false);
@@ -777,16 +606,21 @@ function PinDialog({
         <hr className="border-base-300 m-0" />
 
         <div>
-          <h3 className="neurai-card__title mb-1">{title}</h3>
+          <h3 className="neurai-card__title mb-1">{title} · {networkLabel(network)}</h3>
           <p className="text-sm text-base-content/80 m-0">{description}</p>
         </div>
 
         <form
           autoComplete="off"
           className="flex flex-col gap-3"
-          onSubmit={(event) => {
+          onSubmit={async event => {
             event.preventDefault();
-            if (canSubmit) onSubmit(pin1);
+            if (!canSubmit || busy) return;
+            setBusy(true);
+            setShowPin(false);
+            setPin1("");
+            setPin2("");
+            try { await onSubmit(pin1); } finally { setBusy(false); }
           }}
         >
           <div>
@@ -795,6 +629,7 @@ function PinDialog({
             </label>
             <div className="relative">
               <input
+                disabled={busy}
                 id="rebel-pin-1"
                 type={showPin ? "text" : "password"}
                 className="neurai-input pr-12"
@@ -824,6 +659,7 @@ function PinDialog({
                 Repeat PIN
               </label>
               <input
+                disabled={busy}
                 id="rebel-pin-2"
                 type={showPin ? "text" : "password"}
                 className="neurai-input"
@@ -854,33 +690,40 @@ function PinDialog({
           </div>
 
           <div className="flex gap-2 justify-end mt-2 flex-wrap">
-            <button
+            {onReset && <button
               type="button"
               className="btn btn-ghost text-error mr-auto"
+              disabled={busy}
               onClick={onReset}
             >
               Reset wallet
-            </button>
+            </button>}
             <button
               type="button"
               className="neurai-btn--secondary"
-              onClick={onCancel}
+              disabled={busy}
+              onClick={() => {
+                setPin1("");
+                setPin2("");
+                setShowPin(false);
+                onCancel();
+              }}
             >
-              Cancel
+              {onReset ? "Clear PIN fields" : "Cancel"}
             </button>
             <button
               type="submit"
               className="neurai-btn--primary"
-              disabled={!canSubmit}
+              disabled={busy || !canSubmit}
             >
-              {mode === "setup" ? "Save PIN" : "Unlock"}
+              {busy ? "Working…" : mode === "setup" ? "Save PIN" : "Unlock"}
             </button>
           </div>
         </form>
 
         <p className="neurai-hint m-0 pt-2 border-t border-base-300">
-          ⓘ If you forget your PIN, you will need to clear this site's stored
-          data in your browser and recover the wallet from your recovery words.
+          Keep your recovery words and any additional passphrase backed up separately.
+          You will need them to restore a wallet after a reset.
         </p>
       </div>
       <div className="modal-backdrop" />

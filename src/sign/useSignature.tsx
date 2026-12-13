@@ -11,8 +11,7 @@ export function useSignature(addressObject: SigningAddress | null, text: string)
       } else {
         try {
           setSignature(signMessage(text, addressObject));
-        } catch (error) {
-          console.error("Failed to sign message", error);
+        } catch {
           setSignature("");
         }
       }

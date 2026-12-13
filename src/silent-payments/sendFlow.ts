@@ -103,7 +103,6 @@ export async function sendSilentPayment({
     try {
       await wallet.sendRawTransaction(draft.signedHex);
     } catch (error) {
-      console.error(error);
       betterAlert("Error", messageOf(error));
       return false;
     }

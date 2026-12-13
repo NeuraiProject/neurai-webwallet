@@ -39,11 +39,19 @@ The legacy `?network=xna-test` URL handling remains as a compatibility fallback.
 
 ### PIN and passphrase
 
-The PIN protects the encrypted wallet backup stored in the browser. It is not the BIP39 passphrase and does not replace a recovery backup. Stored wallet backups are separated by network.
+The PIN protects the encrypted wallet backup stored in the browser. It is not the BIP39 passphrase and does not replace a recovery backup. New browser backups use `pin-v3` with AES-GCM and PBKDF2-SHA-256 (600,000 iterations). The selected network and address derivation are authenticated with the backup. Choose a long, unique PIN. Someone with the browser data can try guesses offline.
 
-In **Settings → Wallet & recovery → View recovery words**, enter the wallet PIN to reveal the words. The Settings card does not disclose their count, and the dialog does not automatically copy them to the clipboard.
+Existing `pin-v2` backups open without being rewritten. They retain the earlier handling of trailing whitespace and the `|||` separator in the additional passphrase. New entries preserve the entire passphrase. When restoring older words, verify a known receive address before accepting funds.
+
+**Lock wallet** reloads this tab and requires the PIN again. **Sign out and remove saved wallet** and **Reset wallet** remove the active saved backup after confirmation. Keep an independent backup of the words and any passphrase.
+
+In **Settings → Wallet & recovery → View recovery words**, enter the wallet PIN to reveal the words. The dialog closes after one minute or when the tab is hidden. It never automatically copies the words to the clipboard.
 
 If an additional passphrase is active, the dialog reminds you that **the words alone cannot restore that wallet**. The exact passphrase is also required and is not displayed in the recovery dialog. Back it up separately and never use a public example seed for funds.
+
+### Sweep
+
+Enter a private key to prepare a transfer into this wallet. Review the amounts, destination addresses and network fee before confirming. The node must provide the previous transactions through `getrawtransaction` so the wallet can check the fee. If submission is uncertain, check history before retrying.
 
 ## Local development
 
@@ -100,7 +108,11 @@ Default endpoints configured by the application:
 
 In **Settings → RPC connection**, enable a custom server and enter its full URL, plus optional username and password. Save and reload to apply the change. **Restore defaults** removes the custom configuration.
 
-The custom RPC override is shared across networks in this browser, so check its chain when switching wallets. A testnet wallet verifies the node's genesis block (`000000c710413a4265a996d30c86043aedef6a563900f1bc43fea61d5b2dc77d`, the testnet reset of 2026-11-05) before scanning addresses and refuses a node of the previous testnet chain. RPC credentials are saved in browser local storage. Use an endpoint intended for browser access, with the necessary CORS and RPC permissions. Browser mixed-content rules can restrict HTTP connections from an HTTPS wallet.
+The custom RPC override is shared across networks in this browser, so check its chain when switching wallets. A testnet wallet verifies the node's genesis block (`000000c710413a4265a996d30c86043aedef6a563900f1bc43fea61d5b2dc77d`, the testnet reset of 2026-11-05) before scanning addresses and refuses a node of the previous testnet chain. Both chains are checked again before broadcasting, and the wallet compares the returned transaction ID with the locally computed one.
+
+Use HTTPS for remote nodes. HTTP is allowed for `localhost` and `127.0.0.1`. The endpoint must support browser access and the required RPC calls. Use separate sign-in fields and keep secrets out of URL paths, which can be stored in endpoint and DePIN records. DePIN requires a URL without a query string.
+
+Connections with credentials or a query string use browser session storage. Older credentials migrate when read. If the tab lacks the saved connection, re-enter it or explicitly restore defaults. Scripts running in the wallet origin can access session storage. Only use a trusted installation and RPC server.
 
 Network details are fetched from the active wallet's RPC using `getblockchaininfo` every 30 seconds while Settings is mounted. Missing, blocked or failed responses are shown as unavailable rather than as a confirmed sync state.
 

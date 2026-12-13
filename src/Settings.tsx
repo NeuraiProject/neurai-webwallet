@@ -2,26 +2,20 @@ import React from "react";
 import type { Wallet } from "@neuraiproject/neurai-jswallet";
 import { ChainDetails } from "./ChainDetails";
 import { RecoveryDialog } from "./RecoveryDialog";
-import { isTestnetChain } from "./buildTarget";
+import { defaultRpcUrl, loadRpcConfig, saveRpcConfig } from "./utils/rpcConfig";
+import { splitMnemonicAndPassphrase } from "./utils/walletSecrets";
 import { networkLabel as getNetworkLabel, isWalletNetwork } from "./networkOptions";
-
-interface RPCConfig {
-  url: string;
-  username: string;
-  password: string;
-}
-
-const DEFAULT_RPC_MAINNET = "https://rpc-main.neurai.org/rpc";
-const DEFAULT_RPC_TESTNET = "https://rpc-testnet.neurai.org/rpc";
 
 export function Settings({
   signOut,
+  lockWallet,
   mnemonic,
   network: activeNetwork,
   passphrase = "",
   wallet = null,
 }: {
   signOut?: () => void;
+  lockWallet?: () => void;
   mnemonic?: string;
   network?: string;
   passphrase?: string;
@@ -33,61 +27,43 @@ export function Settings({
   const [useCustomRPC, setUseCustomRPC] = React.useState(false);
   const [saveSuccess, setSaveSuccess] = React.useState(false);
   const [recoveryOpen, setRecoveryOpen] = React.useState(false);
+  const closeRecovery = React.useCallback(() => setRecoveryOpen(false), []);
 
+  const [connectionError, setConnectionError] = React.useState("");
   React.useEffect(() => {
-    const savedConfig = localStorage.getItem("rpc_config");
-    if (savedConfig) {
-      try {
-        const config: RPCConfig = JSON.parse(savedConfig);
-        setRpcUrl(config.url || "");
-        setRpcUsername(config.username || "");
-        setRpcPassword(config.password || "");
-        setUseCustomRPC(true);
-      } catch (e) {
-        console.error("Error loading RPC config:", e);
-      }
+    try {
+      const config = loadRpcConfig();
+      if (!config) return;
+      setRpcUrl(config.url);
+      setRpcUsername(config.username);
+      setRpcPassword(config.password);
+      setUseCustomRPC(true);
+    } catch (error) {
+      setUseCustomRPC(true);
+      setConnectionError(error instanceof Error ? error.message : "Cannot read RPC settings.");
     }
   }, []);
 
-  const handleSave = () => {
-    if (useCustomRPC) {
-      if (!rpcUrl.trim()) {
-        alert("Please enter a valid RPC URL");
-        return;
+  const handleSave = (custom: boolean) => {
+    try {
+      saveRpcConfig(custom ? { url: rpcUrl, username: rpcUsername.trim(), password: rpcPassword } : null);
+      if (!custom) {
+        setRpcUrl("");
+        setRpcUsername("");
+        setRpcPassword("");
+        setUseCustomRPC(false);
       }
-      const config: RPCConfig = {
-        url: rpcUrl.trim(),
-        username: rpcUsername.trim(),
-        password: rpcPassword.trim(),
-      };
-      localStorage.setItem("rpc_config", JSON.stringify(config));
+      setConnectionError("");
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-      if (confirm("RPC configuration saved. The wallet needs to reload to apply changes. Reload now?")) {
-        window.location.reload();
-      }
-    } else {
-      localStorage.removeItem("rpc_config");
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-      if (confirm("Custom RPC configuration removed. The wallet needs to reload to apply changes. Reload now?")) {
-        window.location.reload();
-      }
+      if (confirm("RPC settings saved. Reload now to apply the connection?")) window.location.reload();
+    } catch (error) {
+      setSaveSuccess(false);
+      setConnectionError(error instanceof Error ? error.message : "Cannot save RPC settings.");
     }
   };
 
   const handleReset = () => {
-    if (confirm("Are you sure you want to reset to default RPC settings?")) {
-      localStorage.removeItem("rpc_config");
-      setRpcUrl("");
-      setRpcUsername("");
-      setRpcPassword("");
-      setUseCustomRPC(false);
-      setSaveSuccess(false);
-      if (confirm("Settings reset. The wallet needs to reload to apply changes. Reload now?")) {
-        window.location.reload();
-      }
-    }
+    if (confirm("Restore the default RPC connection?")) handleSave(false);
   };
 
   const resolveNetwork = (): string => {
@@ -101,16 +77,14 @@ export function Settings({
   };
 
   const network = activeNetwork ?? resolveNetwork();
-  const isTestnetNetwork = isTestnetChain(network);
 
   const networkLabel = getNetworkLabel(network);
 
-  const safeMnemonic = mnemonic ?? "";
-  const mnemonicOnly = safeMnemonic.includes("|||") ? safeMnemonic.split("|||")[0] : safeMnemonic;
-  const walletPassphrase = passphrase || (safeMnemonic.includes("|||") ? safeMnemonic.split("|||")[1] : "");
+  const { mnemonic: mnemonicOnly, passphrase: embeddedPassphrase } = splitMnemonicAndPassphrase(mnemonic ?? "");
+  const walletPassphrase = passphrase || embeddedPassphrase;
   const hasPassphrase = !!walletPassphrase;
   const canSignOut = typeof signOut === "function";
-  const canViewMnemonic = !!safeMnemonic;
+  const canViewMnemonic = !!mnemonicOnly;
   const showWalletSection = canSignOut || canViewMnemonic;
 
   return (
@@ -137,7 +111,7 @@ export function Settings({
             <h3 id="settings-rpc-title" className="neurai-card__title">RPC connection</h3>
             <p className="neurai-hint mb-0">Choose the server used to connect to Neurai.</p>
           </div>
-          <form onSubmit={event => { event.preventDefault(); handleSave(); }} className="neurai-stack">
+          <form onSubmit={event => { event.preventDefault(); handleSave(useCustomRPC); }} className="neurai-stack">
             <label className="flex items-center justify-between gap-4 rounded-xl border border-base-300 p-4 cursor-pointer">
               <span className="text-sm font-medium">Use custom RPC server</span>
               <input type="checkbox" checked={useCustomRPC} onChange={event => setUseCustomRPC(event.target.checked)} className="toggle toggle-primary toggle-sm shrink-0" />
@@ -146,7 +120,7 @@ export function Settings({
               <div>
                 <label htmlFor="rpcUrl" className="neurai-label">RPC URL</label>
                 <input id="rpcUrl" type="url" className="neurai-input" placeholder="https://your-rpc-server.com/rpc" value={rpcUrl} onChange={event => setRpcUrl(event.target.value)} required />
-                <p className="neurai-hint mb-0">Include the full endpoint path, for example /rpc.</p>
+                <p className="neurai-hint mb-0">Keep secrets out of the endpoint path. Connections with a username, password or URL query are saved only for this tab.</p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -160,13 +134,14 @@ export function Settings({
               </div>
             </> : <div className="rounded-xl border border-base-300 bg-base-100 p-4 min-w-0">
               <p className="neurai-eyebrow mb-2">Default server</p>
-              <p className="font-mono text-sm break-all m-0">{isTestnetNetwork ? DEFAULT_RPC_TESTNET : DEFAULT_RPC_MAINNET}</p>
+              <p className="font-mono text-sm break-all m-0">{defaultRpcUrl(network)}</p>
             </div>}
             <p className="text-sm text-base-content/70 m-0">Use a Neurai-compatible HTTPS server. HTTP is supported for local nodes. Changing the connection requires reloading the wallet.</p>
             <div className="flex flex-col sm:flex-row gap-2 border-t border-base-300 pt-4">
               <button type="submit" className="neurai-btn--primary">Save connection</button>
               <button type="button" className="neurai-btn--secondary" onClick={handleReset}>Restore defaults</button>
             </div>
+            {connectionError && <p role="alert" className="text-error">{connectionError}</p>}
             {saveSuccess && <p role="status" className="rounded-xl bg-success/10 text-success px-3 py-2 text-sm m-0">Connection settings saved.</p>}
           </form>
         </section>
@@ -179,14 +154,17 @@ export function Settings({
                 View recovery words
               </button>
             </>}
+            {lockWallet && <button type="button" className="neurai-btn--primary w-full" onClick={lockWallet}>
+              Lock wallet
+            </button>}
             {canSignOut && <div className={canViewMnemonic ? "border-t border-base-300 pt-4" : ""}>
-              <button type="button" className="neurai-btn--secondary w-full" onClick={signOut}>Sign out</button>
+              <button type="button" className="neurai-btn--secondary w-full" onClick={signOut}>Sign out and remove saved wallet</button>
             </div>}
           </section>}
         </div>
       </div>
       {recoveryOpen && <RecoveryDialog key={network} network={network} mnemonic={mnemonicOnly} passphrase={walletPassphrase}
-        onClose={() => setRecoveryOpen(false)} />}
+        onClose={closeRecovery} />}
     </div>
   );
 }

@@ -90,8 +90,7 @@ export function useUSDPrice(wallet: Wallet, skip: boolean) {
             setPrice(parseFloat(obj.neurai.usd));
           }
         })
-        .catch((error) => {
-          console.warn("Could not fetch Neurai price (likely CORS or network issue):", error);
+        .catch(() => {
           setPrice(0);
         });
     };

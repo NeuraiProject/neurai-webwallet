@@ -73,6 +73,7 @@ export function Login({
   const [showSettings, setShowSettings] = React.useState(false);
   const [showHelp, setShowHelp] = React.useState(false);
   const [network, setNetwork] = React.useState<NetworkOption>(readStoredNetwork);
+  const passphraseRef = React.useRef<HTMLInputElement>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
   const handleNetworkChange = (value: NetworkOption) => {
@@ -156,6 +157,7 @@ export function Login({
       const entropyHex = Array.from(entropy)
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
+      entropy.fill(0);
       newMnemonic = NeuraiKey.entropyToMnemonic(entropyHex);
     }
 
@@ -163,7 +165,7 @@ export function Login({
 
     showDialog(
       "Backup your words",
-      `Save these ${wordCount} words somewhere safe${usePassphrase ? " along with your passphrase" : ""}. Once you sign in, they will not be shown again.`
+      `Save these ${wordCount} words somewhere safe${usePassphrase ? " along with your passphrase" : ""}. You can view them later with your PIN in Settings.`
     );
 
     return false;
@@ -190,11 +192,7 @@ export function Login({
       return false;
     }
 
-    let passphrase = "";
-    if (usePassphrase) {
-      const passphraseInput = document.getElementById("passphrase") as HTMLInputElement;
-      if (passphraseInput) passphrase = passphraseInput.value;
-    }
+    const passphrase = usePassphrase ? passphraseRef.current?.value ?? "" : "";
 
     const mnemonicData = passphrase ? `${value}|||${passphrase}` : value;
     localStorage.setItem(NETWORK_STORAGE_KEY, network);
@@ -374,7 +372,7 @@ export function Login({
                 <textarea
                   ref={textareaRef}
                   id="mnemonic"
-                  autoComplete="off"
+                  autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
                   placeholder="Type or paste your 12 or 24 words"
                   className={`neurai-textarea pr-12 min-h-14 resize-none ${showWords ? "" : "[-webkit-text-security:disc] [text-security:disc] tracking-widest font-mono"}`}
                   value={recoverMnemonic}
@@ -438,7 +436,7 @@ export function Login({
                   <div className="rounded-md border border-base-300 bg-base-100 p-3 font-mono text-sm leading-relaxed select-all break-words">
                     {createdMnemonic}
                   </div>
-                  <p className="neurai-hint--warn">⚠ Save these words now. You will not see them again.</p>
+                  <p className="neurai-hint--warn">⚠ Back up these words before signing in.</p>
                 </div>
               )}
             </>
@@ -465,8 +463,9 @@ export function Login({
               <div className="relative">
                 <input
                   type={showPassphrase ? "text" : "password"}
+                  ref={passphraseRef}
                   id="passphrase"
-                  autoComplete="off"
+                  autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
                   placeholder="Enter your passphrase"
                   className="neurai-input pr-12"
                 />

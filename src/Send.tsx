@@ -1,3 +1,4 @@
+import { formatRpcError } from "./utils/rpcError";
 import { addAmounts, amountFromInput } from "./exactAmounts";
 import React from "react";
 import { CoinControl } from "./CoinControl";
@@ -592,9 +593,7 @@ Transaction fee: ${String(sendResult.debug.fee)} ${wallet.baseCurrency}${dustLin
         clearForm();
       }
     } catch (e) {
-      console.error(e);
-
-      betterAlert("Error", e instanceof Error ? e.message : JSON.stringify(e));
+      betterAlert("Error", formatRpcError(e));
     }
   }
 

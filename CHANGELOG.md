@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added a wallet lock, network-bound PIN backups, timed recovery display and compatibility with existing PIN backups.
+- Restricted remote RPC connections to HTTPS, moved RPC credentials to session storage and added chain and transaction ID checks before reporting a successful broadcast.
+- Added a sweep review with verified funding amounts, destinations and fees. Isolated balance and transaction reads by wallet.
+- Generated chat QR codes locally, restricted bot markup and browser resource loading, and removed signing debug output from production builds.
+
 - Updated `@neuraiproject/neurai-depin-msg` to 6.0.1 and `@neuraiproject/neurai-rpc` to 0.11.0. Yarn and npm use the same RPC version while jswallet, assets and privacy still declare 0.10.x compatibility.
 - Testnet chat now discovers classic and PQ pools, keeps existing pool pins, and supports ML-KEM reception key registration and RPC 7 messages. Strict PQ wallets need a PQ pool.
 - The classic chat key reveal uses the testnet burn address. Private replies recognize strict witness addresses.

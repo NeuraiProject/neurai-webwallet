@@ -56,14 +56,14 @@ describe("formatRpcError", () => {
       expect(formatRpcError({ message: "timeout" })).toBe("RPC timeout: server is not responding");
     });
 
-    it("shows the object when it carries no message at all", () => {
-      expect(formatRpcError({ weird: true })).toContain("weird");
+    it("keeps opaque response data private", () => {
+      expect(formatRpcError({ headers: { authorization: "secret" } })).toBe("RPC error");
     });
 
     it("survives a circular object", () => {
       const circular: Record<string, unknown> = { a: 1 };
       circular.self = circular;
-      expect(formatRpcError(circular)).toContain("[Circular]");
+      expect(formatRpcError(circular)).toBe("RPC error");
     });
   });
 

@@ -1,36 +1,14 @@
-import { Wallet } from "@neuraiproject/neurai-jswallet";
-import React from "react";
+import type { Wallet } from "@neuraiproject/neurai-jswallet";
+import { useWalletRead } from "./useWalletRead";
+
+async function readHeight(wallet: Wallet): Promise<number> {
+  const height = await wallet.rpc("getblockcount", []);
+  if (typeof height !== "number" || !Number.isSafeInteger(height) || height < 0) {
+    throw new Error("Invalid block height.");
+  }
+  return height;
+}
 
 export function useBlockCount(wallet: Wallet | null) {
-  const [blockCount, setBlockCount] = React.useState(0);
-
-  React.useEffect(() => {
-    if (!wallet) {
-      return;
-    }
-
-    let cancelled = false;
-    const fetchBlockCount = async () => {
-      if (!wallet) return;
-      try {
-        const b = (await wallet.rpc("getblockcount", [])) as unknown;
-        if (cancelled) return;
-        if (typeof b === "number" && b !== blockCount) {
-          setBlockCount(b);
-        }
-      } catch (e) {
-        // ignore while offline
-      }
-    };
-
-    const blockInterval = setInterval(fetchBlockCount, 15 * 1000);
-    fetchBlockCount();
-
-    return () => {
-      cancelled = true;
-      clearInterval(blockInterval);
-    };
-  }, [wallet]);
-
-  return blockCount;
+  return useWalletRead(wallet, readHeight, 0, { interval: 15_000 });
 }

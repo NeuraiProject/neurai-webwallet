@@ -19,12 +19,24 @@ export function RecoveryDialog({ network, mnemonic, passphrase, onClose }: {
     return () => { alive.current = false; };
   }, []);
 
-  function cancel() {
+  const cancel = React.useCallback(() => {
     alive.current = false;
     setPin('');
     setRevealed(null);
     onClose();
-  }
+  }, [onClose]);
+
+  React.useEffect(() => {
+    const hide = () => { if (document.hidden) cancel(); };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", cancel);
+    const timer = revealed ? setTimeout(cancel, 60_000) : undefined;
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", cancel);
+    };
+  }, [cancel, revealed]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -54,6 +66,7 @@ export function RecoveryDialog({ network, mnemonic, passphrase, onClose }: {
       <h2 id="recovery-title" className="neurai-card__title">{revealed ? "Recovery words" : "Confirm your PIN"}</h2>
       {revealed ? <div className="neurai-stack mt-4">
         {passphrase && <p role="note" className="rounded-xl border border-primary p-4 text-sm m-0">An additional passphrase is active. These words alone cannot restore this wallet. You also need the exact passphrase, which is not shown here. Keep it backed up separately.</p>}
+        <p className="neurai-hint">Closes after one minute or when you leave this tab.</p>
         <ol aria-label="Recovery words" className="grid grid-cols-2 sm:grid-cols-3 gap-2 list-none p-0 m-0">
           {revealed.split(/\s+/).map((word, index) => <li key={index} className="rounded-lg border border-base-300 bg-base-100 p-3 text-sm break-all"><span className="text-base-content/50 mr-2">{index + 1}.</span>{word}</li>)}
         </ol>
@@ -64,7 +77,7 @@ export function RecoveryDialog({ network, mnemonic, passphrase, onClose }: {
         <div>
           <label className="neurai-label" htmlFor="recovery-pin">Wallet PIN</label>
           <input id="recovery-pin" className="neurai-input" type="password"
-            autoFocus autoComplete="current-password" value={pin} maxLength={24}
+            autoFocus autoComplete="off" value={pin} maxLength={24}
             disabled={busy} onChange={event => setPin(event.target.value)}
             aria-invalid={!!error} aria-describedby={error ? 'recovery-error' : undefined} />
         </div>

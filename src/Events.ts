@@ -5,16 +5,11 @@ export enum Events {
 
 //A naive way to handle Events in the app
 export function triggerEvent(event: Events) {
-  const eventName = event + "";
-  console.log("Dispatch event", eventName);
-  document.body.dispatchEvent(new Event(eventName));
+  document.body.dispatchEvent(new Event(event));
 }
 export function removeEventListener(name: Events | string, listener: EventListenerOrEventListenerObject) {
-  console.log("Remove event listener", name);
   document.body.removeEventListener(String(name), listener);
 }
 export function addEventListener(name: Events | string, listener: EventListenerOrEventListenerObject) {
-  console.log("Adding event listener for", name);
-
   document.body.addEventListener(String(name), listener);
 }

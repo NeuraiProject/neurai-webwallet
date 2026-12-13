@@ -5,7 +5,8 @@ import { IconSend } from "./icons";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { useDePINChat } from "./hooks/useDePINChat";
 import { marked } from "marked";
-import DOMPurify from "dompurify";
+import { sanitizeChatMarkup } from "./depin/chatMarkup";
+import { AddressQR } from "./AddressQR";
 import { FaBomb, FaFireFlameCurved, FaQrcode, FaRegClock, FaRegCircleCheck, FaRegCopy, FaRobot, FaUserGroup, FaBars, FaXmark, FaArrowDown, FaArrowUp } from "react-icons/fa6";
 import { betterAlert, betterToast, betterConfirm } from "./betterDialog";
 import { getBurnAddressForOperation } from '@neuraiproject/neurai-create-transaction';
@@ -117,9 +118,6 @@ export function Chat({ wallet, assets, mempool, depinChatIdentity, chain, rpcUrl
 
   const chatAddress = depinChatIdentity?.address ?? null;
   const depinAddressText = chatAddress ?? selectedAddress ?? "";
-  const depinAddressQrSrc = depinAddressText
-    ? "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" + encodeURIComponent(depinAddressText)
-    : "";
   const canShowDepinQr = !!depinAddressText;
   const canCopyDepinAddress = !!chatAddress;
 
@@ -326,7 +324,6 @@ Key ID ${reader.kemKeyId}` +
       triggerEvent(Events.INFO__TRANSFER_IN_PROCESS);
       betterToast("✓ Burn transaction sent");
     } catch (error) {
-      console.error("Burn pubkey error", error);
       betterAlert(
         "Error",
         `Unable to burn from the DePIN address. Send at least ${minSendXna} ${wallet.baseCurrency} to the DePIN address and try again:\n\n${chatAddress}`
@@ -529,7 +526,7 @@ Key ID ${reader.kemKeyId}` +
   const messages = messagesByTab.get(activeTab) || [];
 
   const renderBotMarkdown = (text: string) => {
-    const html = DOMPurify.sanitize(
+    const html = sanitizeChatMarkup(
       marked.parse(text, {
         gfm: true,
         breaks: true,
@@ -737,7 +734,6 @@ Key ID ${reader.kemKeyId}` +
       }, 1000);
 
     } catch (error) {
-      console.error("Error sending message:", error);
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Rollback optimistic message if send fails
       if (deliveryKey) {
@@ -787,8 +783,6 @@ Key ID ${reader.kemKeyId}` +
         balance = (await wallet.rpc('listassetbalancesbyaddress', [chatAddress])) as Record<string, unknown> | null;
 
       } catch (error) {
-        console.error('❌ RPC ERROR: listassetbalancesbyaddress failed for chat address');
-        console.error(error);
         alert(`Failed to load chat assets for ${chatAddress}.\n\nMake sure your RPC supports listassetbalancesbyaddress and try again.`);
         return;
       }
@@ -819,7 +813,6 @@ Key ID ${reader.kemKeyId}` +
 
     // Verificar que tenemos una dirección válida
     if (!address || address === "Not found in wallet" || address === "Error loading" || address === "Loading...") {
-      console.error('ERROR: No valid address found for asset in assetAddresses');
 
       setSelectedAddress(null);
       alert(`Could not find a valid address for asset ${assetName}.\n\nPlease wait for the asset list to load completely and try again.`);
@@ -953,11 +946,9 @@ Key ID ${reader.kemKeyId}` +
 
       {showDepinAddressQr && depinAddressText && (
         <div className="rebel-chat__qr-container">
-          <img
-            alt="DePIN address QR"
-            src={depinAddressQrSrc}
-            className="rebel-chat__qr-image"
-          />
+          <div className="rebel-chat__qr-image">
+            <AddressQR address={depinAddressText} label="DePIN address QR" />
+          </div>
         </div>
       )}
 

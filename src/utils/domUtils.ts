@@ -41,14 +41,16 @@ export async function copyToClipboard(text: string): Promise<void> {
       el.style.left = "-9999px";
       el.style.top = "-9999px";
       document.body.appendChild(el);
-      el.focus();
-      el.select();
-      document.execCommand("copy");
-      document.body.removeChild(el);
+      try {
+        el.focus();
+        el.select();
+        if (!document.execCommand("copy")) throw new Error("Copy failed");
+      } finally {
+        el.remove();
+      }
     }
     betterToast("✓ Address copied");
-  } catch (e) {
-    console.error("Copy failed", e);
+  } catch {
     betterAlert("Error", "Unable to copy address to clipboard");
   }
 }

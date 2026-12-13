@@ -104,3 +104,29 @@ test('network details come from the active wallet RPC and recovery follows RPC',
     expect(sections).toEqual(['settings-network-title','settings-rpc-title','settings-wallet-title']);
   } finally {await act(async()=>root.unmount());}
 });
+
+test.each(['pagehide', 'timeout'])('recovery words close on %s and require a new PIN', async reason => {
+  jest.useFakeTimers();
+  verify.mockResolvedValueOnce(words);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<Settings network="xna" mnemonic={words}/>));
+    await act(async () => button(container, 'View recovery words').click());
+    await act(async () => enterPin(container, '123456'));
+    await act(async () => button(container, 'Verify PIN & show').click());
+    expect(container.querySelectorAll('li')).toHaveLength(12);
+    await act(async () => {
+      if (reason === 'pagehide') window.dispatchEvent(new Event('pagehide'));
+      else jest.advanceTimersByTime(60000);
+    });
+    expect(container.querySelector('dialog')).toBeNull();
+    await act(async () => button(container, 'View recovery words').click());
+    expect(container.querySelector<HTMLInputElement>('#recovery-pin')!.value).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    jest.useRealTimers();
+  }
+});

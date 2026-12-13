@@ -99,24 +99,6 @@ export function formatRpcError(err: unknown): string {
     return status ? `RPC error (${status}): ${msg}` : `RPC error: ${msg}`;
   }
 
-  // Last resort: show the object itself rather than an empty "RPC error".
-  try {
-    const seen = new WeakSet();
-    const json = JSON.stringify(
-      errorObj,
-      (_k, v) => {
-        if (typeof v === "object" && v !== null) {
-          if (seen.has(v)) return "[Circular]";
-          seen.add(v);
-        }
-        return v;
-      },
-      2,
-    );
-    if (json && json !== "{}") return `RPC error: ${json}`;
-  } catch {
-    // Unserialisable: fall through to the generic message.
-  }
-
+  // Unknown objects can contain authorization headers and signed payloads.
   return "RPC error";
 }

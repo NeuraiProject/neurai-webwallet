@@ -159,10 +159,9 @@ export function useDePINChat(params: UseDePINChatParams) {
         wif: identity.wif,
         openReader: identity.openReader,
       });
-    } catch (err) {
+    } catch {
       // A malformed endpoint (a query string, say) is a configuration problem,
       // not a transient failure: there is nothing to retry.
-      console.warn('useDePINChat: cannot start DePIN client', err);
       return null;
     }
   }, [available, wallet, chain, rpcUrl, identity]);
@@ -378,8 +377,7 @@ export function useDePINChat(params: UseDePINChatParams) {
       const body = (await client.poolStats()) as PoolStats;
       setStats(body);
       return body;
-    } catch (err) {
-      console.debug('useDePINChat: pool stats unavailable', err);
+    } catch {
       return null;
     }
   }, [client]);
@@ -388,8 +386,7 @@ export function useDePINChat(params: UseDePINChatParams) {
     async (assetName: string, address: string): Promise<AssetValidity | null> => {
       try {
         return (await wallet.rpc('checkdepinvalidity', [assetName, address])) as AssetValidity;
-      } catch (err) {
-        console.debug('useDePINChat: checkdepinvalidity failed', err);
+      } catch {
         return null;
       }
     },
@@ -430,10 +427,8 @@ export function useDePINChat(params: UseDePINChatParams) {
       try {
         const pairs = await client.recipients(selectedAsset);
         if (!cancelled) setContacts(pairs);
-      } catch (err) {
-        // Not fatal for the group chat: it only means the contact list stays
-        // empty, and the reason belongs in the log rather than over the chat.
-        console.debug('useDePINChat: could not resolve verified recipients', err);
+      } catch {
+        // Group chat remains available without the contact list.
         if (!cancelled) setContacts([]);
       }
     })();

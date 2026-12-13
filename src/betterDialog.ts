@@ -1,7 +1,6 @@
 enum DialogType {
   ALERT = "ALERT",
   CONFIRM = "CONFIRM",
-  TOAST = "TOAST",
 }
 
 function escapeHtml(s: string): string {
@@ -31,17 +30,18 @@ export function betterToast(text: string) {
 type ConfirmOptions = {
   warning?: { title: string; text: string };
   confirmLabel?: string;
+  signal?: AbortSignal;
 };
 
 export async function betterConfirm(headline: string, text: string, options?: ConfirmOptions): Promise<boolean> {
-  return new Promise<boolean>((resolve, reject) => {
-    createDialog(DialogType.CONFIRM, headline, text, resolve, reject, options);
+  return new Promise<boolean>((resolve) => {
+    createDialog(DialogType.CONFIRM, headline, text, resolve, options);
   });
 }
 
 export async function betterAlert(headline: string, text: string): Promise<boolean> {
-  return new Promise<boolean>((resolve, reject) => {
-    createDialog(DialogType.ALERT, headline, text, resolve, reject);
+  return new Promise<boolean>((resolve) => {
+    createDialog(DialogType.ALERT, headline, text, resolve);
   });
 }
 
@@ -65,13 +65,12 @@ function createDialog(
   headline: string,
   text: string,
   resolve: (value: boolean) => void,
-  reject: (reason?: unknown) => void,
   options?: ConfirmOptions
 ) {
   const dom = document.createElement("div");
   dom.innerHTML = `
-    <dialog open class="modal modal-open">
-      <div class="modal-box neurai-card max-w-lg overflow-hidden">
+    <dialog class="modal modal-open">
+      <div class="modal-box neurai-card max-w-lg overflow-y-auto">
         <h3 class="font-bold text-lg m-0 mb-2">${escapeHtml(headline)}</h3>
         ${options?.warning ? `<div role="alert" class="rounded-xl border border-warning/60 bg-warning/15 px-4 py-3 mb-4 text-sm text-base-content">
           <p class="font-bold m-0 mb-1">${escapeHtml(options.warning.title)}</p>
@@ -91,45 +90,30 @@ function createDialog(
 
   const orgFocusElement = document.querySelector(":focus") as HTMLElement | null;
 
-  const cleanup = () => {
-    if (dom.parentNode === document.body) document.body.removeChild(dom);
-    if (orgFocusElement) orgFocusElement.focus();
-  };
-  const close = () => {
-    cleanup();
-    reject(false);
-  };
-
-  // Backdrop click → cancel
-  const backdropBtn = dom.querySelector('[data-action="backdrop"]') as HTMLButtonElement | null;
-  backdropBtn?.addEventListener("click", () => {
-    cleanup();
-    resolve(false);
-  });
-
-  // OK
-  const okBtn = dom.querySelector('[data-action="ok"]') as HTMLButtonElement | null;
-  okBtn?.addEventListener("click", () => {
-    cleanup();
-    resolve(true);
-  });
-  okBtn?.focus();
-
-  // Cancel
-  const cancelBtn = dom.querySelector('[data-action="cancel"]') as HTMLButtonElement | null;
-  cancelBtn?.addEventListener("click", () => {
-    cleanup();
-    resolve(false);
-  });
-
-  // Esc closes
-  const onKey = (event: KeyboardEvent) => {
+  const dialog = dom.querySelector("dialog")!;
+  function finish(ok: boolean) {
+    if (!dom.isConnected) return;
+    options?.signal?.removeEventListener("abort", cancel);
+    dom.remove();
+    orgFocusElement?.focus();
+    resolve(ok);
+  }
+  const cancel = () => finish(false);
+  if (options?.signal?.aborted) return cancel();
+  options?.signal?.addEventListener("abort", cancel, { once: true });
+  dialog.addEventListener("cancel", cancel);
+  dialog.addEventListener("keydown", event => {
     if (event.key === "Escape") {
-      window.removeEventListener("keydown", onKey);
-      close();
+      event.preventDefault();
+      cancel();
     }
-  };
-  window.addEventListener("keydown", onKey);
-
-  return dom;
+  });
+  const ok = dialog.querySelector<HTMLButtonElement>('[data-action="ok"]')!;
+  const back = dialog.querySelector<HTMLButtonElement>('[data-action="cancel"]');
+  dialog.querySelector('[data-action="backdrop"]')!.addEventListener("click", cancel);
+  back?.addEventListener("click", cancel);
+  ok.addEventListener("click", () => finish(true));
+  if (dialog.showModal) dialog.showModal();
+  else dialog.open = true;
+  (back ?? ok).focus();
 }

@@ -1,22 +1,15 @@
-import { Wallet } from "@neuraiproject/neurai-jswallet";
-import React from "react";
-import { IAsset } from "../Types";
+import type { Wallet } from "@neuraiproject/neurai-jswallet";
+import type { IAsset } from "../Types";
 import { isBaseAssetName } from "../utils";
+import { useWalletRead } from "./useWalletRead";
+
+const EMPTY: IAsset[] = [];
+async function readAssets(wallet: Wallet): Promise<IAsset[]> {
+  const assets = await wallet.getAssets();
+  if (!Array.isArray(assets)) throw new Error("Invalid asset list.");
+  return assets.filter(asset => !isBaseAssetName(asset.assetName, wallet.baseCurrency));
+}
 
 export function useAssets(wallet: Wallet | null, blockCount: number) {
-  const [assets, setAssets] = React.useState<IAsset[]>([]);
-
-  React.useEffect(() => {
-    if (wallet) {
-      wallet.getAssets().then((nextAssets) => {
-        const filtered = Array.isArray(nextAssets)
-          ? nextAssets.filter((asset) => !isBaseAssetName(asset.assetName, wallet.baseCurrency))
-          : [];
-        setAssets(filtered);
-      }).catch(() => {
-        // ignore while offline
-      });
-    }
-  }, [wallet, blockCount]);
-  return assets;
+  return useWalletRead(wallet, readAssets, EMPTY, { block: blockCount });
 }

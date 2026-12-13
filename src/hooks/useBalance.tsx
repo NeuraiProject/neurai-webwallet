@@ -1,27 +1,11 @@
-import { Wallet } from "@neuraiproject/neurai-jswallet";
-import React from "react";
-import { Events, addEventListener, removeEventListener } from "../Events";
+import type { Wallet } from "@neuraiproject/neurai-jswallet";
+import { Events } from "../Events";
+import { useWalletRead } from "./useWalletRead";
+
+const readBalance = (wallet: Wallet) => wallet.getBalance();
 
 export function useBalance(wallet: Wallet | null, blockCount: number) {
-  const [balance, setBalance] = React.useState<number | string>(0);
-
-  const work = () => {
-    if (wallet) {
-      wallet.getBalance().then(setBalance).catch(() => {
-        // ignore while offline
-      });
-    }
-  };
-
-  React.useEffect(() => {
-    work();
-  }, [wallet, blockCount]);
-
-  React.useEffect(() => {
-    addEventListener(Events.SUSPICION__NEW_BLOCK, work);
-    return function () {
-      removeEventListener(Events.SUSPICION__NEW_BLOCK, work);
-    };
-  }, []);
-  return balance;
+  return useWalletRead(wallet, readBalance, 0, {
+    block: blockCount, event: Events.SUSPICION__NEW_BLOCK,
+  });
 }

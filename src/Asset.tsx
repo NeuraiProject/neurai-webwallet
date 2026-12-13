@@ -1,3 +1,4 @@
+import { formatRpcError } from "./utils/rpcError";
 import { Events, triggerEvent } from "./Events";
 import { amountFromInput, toRawInteger } from "./exactAmounts";
 import React from "react";
@@ -381,10 +382,8 @@ export function Asset({ wallet }: { wallet: Wallet }) {
         assetName: trimmedAssetName,
         onDone: reset,
       });
-    } catch (e: any) {
-      const message =
-        e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
-      betterAlert("Operation failed", message);
+    } catch (e) {
+      betterAlert("Operation failed", formatRpcError(e));
     } finally {
       setIsBusy(false);
     }
@@ -505,10 +504,8 @@ export function Asset({ wallet }: { wallet: Wallet }) {
         assetName: tokenName,
         onDone: cfResetForm,
       });
-    } catch (e: any) {
-      const message =
-        e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
-      betterAlert("Operation failed", message);
+    } catch (e) {
+      betterAlert("Operation failed", formatRpcError(e));
     } finally {
       setIsBusy(false);
     }
@@ -532,9 +529,8 @@ export function Asset({ wallet }: { wallet: Wallet }) {
       setPrepared(null);
       betterToast(`✓ Broadcast\n${txid}`);
     } catch (e: unknown) {
-      // Stay on the review: the transaction is signed and still unsent, so the
-      // user can retry without rebuilding it.
-      setBroadcastError(e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e));
+      // A transport failure can leave submission uncertain. Keep the same signed draft.
+      setBroadcastError(formatRpcError(e));
     } finally {
       setBroadcasting(false);
     }

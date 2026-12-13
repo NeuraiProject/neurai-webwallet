@@ -4,7 +4,7 @@ import { getHistory } from "@neuraiproject/neurai-history-list";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 import { AssetName } from "../AssetName";
 import { historyWithSilentPayments } from "../silent-payments/history";
-import { useTransaction } from "../useTransaction";
+import { readTransaction, useTransaction } from "../useTransaction";
 import networkInfo from "../networkInfo";
 
 type RawHistoryItem = {
@@ -438,12 +438,14 @@ function useResolvedInputs(
   wallet: Wallet,
   vin: RawTxVin[] | undefined
 ): ParsedInput[] | null {
-  const [resolved, setResolved] = React.useState<ParsedInput[] | null>(null);
+  const [resolved, setResolved] = React.useState<{
+    wallet: Wallet; vin: RawTxVin[]; inputs: ParsedInput[];
+  } | null>(null);
 
   React.useEffect(() => {
     if (!vin) return;
     if (vin.length === 0) {
-      setResolved([]);
+      setResolved({ wallet, vin, inputs: [] });
       return;
     }
 
@@ -453,10 +455,7 @@ function useResolvedInputs(
         vin.map(async (v): Promise<ParsedInput | null> => {
           if (!v.txid || typeof v.vout !== "number") return null; // coinbase / malformed
           try {
-            const parent = (await wallet.rpc("getrawtransaction", [
-              v.txid,
-              true,
-            ])) as ITransaction;
+            const parent = await readTransaction(wallet, v.txid);
             const parentVout = parent.vout?.[v.vout];
             const spk = parentVout?.scriptPubKey ?? {};
             const address = spk.addresses?.[0] ?? v.address ?? null;
@@ -481,7 +480,7 @@ function useResolvedInputs(
         })
       );
       if (cancelled) return;
-      setResolved(out.filter((x): x is ParsedInput => x !== null));
+      setResolved({ wallet, vin, inputs: out.filter((x): x is ParsedInput => x !== null) });
     })();
 
     return () => {
@@ -489,7 +488,7 @@ function useResolvedInputs(
     };
   }, [vin, wallet]);
 
-  return resolved;
+  return resolved?.wallet === wallet && resolved.vin === vin ? resolved.inputs : null;
 }
 
 function shortenTxid(txid: string | null | undefined, chars = 8): string {

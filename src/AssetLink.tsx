@@ -48,7 +48,7 @@ export function AssetLink({ wallet, assetName }: LinkToIPFSProps) {
 
     return (
       <div>
-        <a href={url} target="asset">
+        <a href={url} target="_blank" rel="noopener noreferrer">
           <img
             src={imageURL}
             className={imgClass}

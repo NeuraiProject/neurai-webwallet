@@ -1,8 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="">
+<html lang="en" data-theme="light">
   <head>
-    <link rel="manifest" href="./manifest.json" />
-
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Content Security Policy -->
@@ -10,21 +8,22 @@
       http-equiv="Content-Security-Policy"
       content="
         default-src 'self';
-        script-src 'self' 'unsafe-inline';
-        style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-        img-src 'self' data: https: http:;
+        base-uri 'none';
+        object-src 'none';
+        form-action 'self';
+        script-src 'self' 'wasm-unsafe-eval';
+        style-src 'self' 'unsafe-inline';
+        img-src 'self' data: blob: https://rebel-explorer.neurai.org https://rebel-explorer-testnet.neurai.org;
         connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;
-        font-src 'self' https://fonts.gstatic.com;
+        font-src 'self';
         child-src 'none';
         worker-src 'self';
       "
     />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="manifest" href="./manifest.json" />
     <link rel="license" href="./snarkjs-GPL-3.0.txt">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- End of headStart -->
-    <meta name="viewport" content="width=device-width">
     <meta name="generator" content="Neurai webwallet for Neurai (XNA) with assets NFT & FT">
     <meta name="description" content="Neurai webwallet for Neurai (XNA) with assets NFT & FT">
     <link rel="icon" href="favicon.png">
@@ -44,12 +43,6 @@
 
     <title>Neurai Wallet</title>
     <link rel="stylesheet" href="./style.css" />
-
-    <script>
-      // Default to light mode. The user's choice (if any) is restored in src/index.tsx
-      // from localStorage and overrides this default.
-      document.querySelector("html").setAttribute("data-theme", "light");
-    </script>
   </head>
   <body>
     <main class="mx-auto max-w-7xl w-full px-4 py-6 md:px-6 flex-1 flex flex-col">

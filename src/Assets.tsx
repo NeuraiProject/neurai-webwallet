@@ -76,7 +76,7 @@ function LinkToIPFS({ wallet, assetName }: LinkToIPFSProps) {
 
     return (
       <div>
-        <a href={url} target="asset" className={linkClass}>
+        <a href={url} target="_blank" rel="noopener noreferrer" className={linkClass}>
           <img
             src={imageURL}
             className={thumbClass}
