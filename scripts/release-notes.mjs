@@ -31,6 +31,6 @@ console.log(`${changes || 'No changelog entry for this version.'}
 
 Each zip holds the static production build of one target. Serve its contents over HTTPS from the root of a domain. \`SHA256SUMS.txt\` lists the SHA-256 of every zip.
 
-The Privacy Pool proving files (about 88 MiB) are not in the zips. To enable Privacy in the \`all\` or \`testnet\` build, install them in the unzipped folder from a checkout of this tag: \`npm run privacy:install:c7 -- <C6 artifact directory> <unzipped folder>/privacy-c7\`.${commit ? `
+The \`all\` and \`testnet\` builds include everything needed to run the Seldon Privacy Pool on testnet.${commit ? `
 
 Built from commit ${commit}.` : ''}`);

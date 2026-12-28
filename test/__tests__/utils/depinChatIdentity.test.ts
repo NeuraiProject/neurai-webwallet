@@ -73,3 +73,22 @@ describe("isDepinChatSupportedNetwork", () => {
     }
   });
 });
+
+it.each(["xna-ecdsa-test", "xna-pq-strict-test"] as const)(
+  "matches the node's word normalization for %s signing and ML-KEM recovery while preserving passphrase spaces and case",
+  async network => {
+    const passphrase = " Mixed  Case ";
+    const original = deriveDepinChatIdentity({ network, mnemonic: MNEMONIC, passphrase });
+    const recovered = deriveDepinChatIdentity({
+      network, mnemonic: "  " + MNEMONIC.toUpperCase().replace(/ /g, " \n\t "), passphrase,
+    });
+    expect(recovered.address).toBe(original.address);
+    const reader = await original.openReader();
+    expect((await recovered.openReader()).kemKeyId).toBe(reader.kemKeyId);
+    for (const changed of [passphrase.trim(), passphrase.toLowerCase()]) {
+      const other = deriveDepinChatIdentity({ network, mnemonic: MNEMONIC, passphrase: changed });
+      expect(other.address).not.toBe(original.address);
+      expect((await other.openReader()).kemKeyId).not.toBe(reader.kemKeyId);
+    }
+  },
+);

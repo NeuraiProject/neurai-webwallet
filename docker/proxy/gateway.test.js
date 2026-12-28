@@ -88,6 +88,20 @@ test("enforces text, network and payload size before using a credential", async 
   assert.equal(observed.length, 0);
 });
 
+test("relays public Seldon history and denies private wallet and retired pool methods", async t => {
+  const {connect} = await fixture(t);
+  const rpc = (method, params = []) => JSON.stringify({id: 2, method: "rpc.call", params: {method, params}});
+  for (const method of ["exportprivateauditkey", "importprivateviewkey", "privatesend", "getprivacypoolupdates"]) {
+    const socket = connect("/ws/testnet");
+    await once(socket, "open");
+    await roundtrip(socket, hello("testnet"));
+    await roundtrip(socket, rpc("getseldonstate", ["aa".repeat(32)]));
+    await roundtrip(socket, rpc("getseldonupdates", [10, 4105]));
+    socket.send(rpc(method));
+    assert.equal((await once(socket, "close"))[0], 1008);
+  }
+});
+
 test("denies unknown RPC methods and excessive message bursts", async t => {
   const {connect} = await fixture(t);
   for (const code of [1008, 1013]) {

@@ -1,92 +1,88 @@
-/**
- * What this browser keeps about the private wallet of the words stored for a network. It sits beside the words and is
- * dropped with them (clearStoredWalletSecrets, a new login):
- * - birth: the birth block of words made here. None of their notes can be older, so the pool history before it is
- *   not searched for them. Restored or imported words never get one: their notes may be anywhere.
- * - read: the tip height of the first complete reading of the pool for these words. Before it, opening the private
- *   wallet downloads the pool history, and a large download is announced first.
- * No secret is kept here: the words never leave their own encrypted storage.
- */
-export type PrivacyBirth = { height: number; hash: string };
-type Kept = { birth?: PrivacyBirth; read?: number };
+import { computeTxid, parseTransaction } from "@neuraiproject/neurai-create-transaction";
+import { decryptRecord, encryptRecord } from "../utils/encryptedRecord";
+import type { Draft } from "./transactions";
+import { SELDON_NETWORKS } from "./walletNetwork";
 
-const PREFIX = 'privacy_wallet:';
-/** Words made longer ago than this when the wallet first reaches its node get no birth block: they could have
- * received payments elsewhere in between. */
-export const PRIVACY_BIRTH_WINDOW_MS = 5 * 60_000;
-const BIRTH_TIMEOUT_MS = 10_000;
+const PREFIX = "seldon_pending:";
+const LEGACY_PREFIX = "privacy_wallet:";
 
-const isBirth = (v: any): v is PrivacyBirth =>
-  !!v && Number.isSafeInteger(v.height) && v.height >= 0 && typeof v.hash === 'string' && /^[0-9a-f]{64}$/.test(v.hash);
+export class PendingElsewhere extends Error {}
 
-function read(network: string): Kept {
-  try {
-    const v = JSON.parse(localStorage.getItem(PREFIX + network) ?? 'null');
-    return v && typeof v === 'object' ? v : {};
-  } catch {
-    return {};
+// A signed transaction survives a lost reply, lock or reload. Never replay it
+// automatically. A second tab must not overwrite an unresolved transaction.
+export function pendingStore(network: string, key: CryptoKey, signal: AbortSignal) {
+  const name = PREFIX + network;
+  let stored = localStorage.getItem(name);
+  // All transparent families share a seed's private notes. Keep the record
+  // with its original wallet for sign-out and funding key selection.
+  const others = SELDON_NETWORKS.filter(n => n !== network).map(n => ({
+    network: n, name: PREFIX + n, stored: localStorage.getItem(PREFIX + n),
+  }));
+
+  function check() {
+    signal.throwIfAborted();
+    if (stored !== localStorage.getItem(name) || others.some(r => r.stored !== localStorage.getItem(r.name))) {
+      throw new Error("Pending payment changed. Reopen the private wallet.");
+    }
   }
-}
-function write(network: string, kept: Kept) {
-  if (kept.birth || kept.read !== undefined) localStorage.setItem(PREFIX + network, JSON.stringify(kept));
-  else localStorage.removeItem(PREFIX + network);
-}
 
-export function readPrivacyBirth(network: string): PrivacyBirth | null {
-  const birth = read(network).birth;
-  return isBirth(birth) ? { height: birth.height, hash: birth.hash } : null;
-}
-
-/** «Search from the start»: the notes of these words are looked for in the whole pool history again. */
-export function forgetPrivacyBirth(network: string) {
-  const kept = read(network);
-  delete kept.birth;
-  write(network, kept);
-}
-
-type Rpc = (method: string, params: unknown[]) => Promise<any>;
-/** The library's c7WalletBirth, loaded only when words are made here so the library stays out of the main bundle. */
-const libraryBirth = async (rpc: Rpc): Promise<PrivacyBirth> => (await import('@neuraiproject/neurai-privacy/client')).c7WalletBirth(rpc);
-
-/** Takes the birth block of words just made here from the wallet's node and keeps it. False when the node did not
- * answer in time: the words then have no birth block, and their first sync searches the whole pool history. */
-export async function notePrivacyBirth(network: string, rpc: Rpc, birthOf: (rpc: Rpc) => Promise<PrivacyBirth> = libraryBirth, signal?: AbortSignal): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const birth = await Promise.race([
-      birthOf(rpc),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('the node did not answer')), BIRTH_TIMEOUT_MS); }),
-    ]);
-    if (signal?.aborted || !isBirth(birth)) return false;
-    write(network, { ...read(network), birth: { height: birth.height, hash: birth.hash } });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (timer) clearTimeout(timer);
+  async function read() {
+    check();
+    for (const other of others) {
+      if (!other.stored) continue;
+      try {
+        await decryptRecord(key, other.name, other.stored);
+      } catch {
+        // This saved wallet uses unrelated recovery words or a different passphrase.
+        continue;
+      }
+      throw new PendingElsewhere("Resolve the pending Seldon transaction in " + other.network + " first.");
+    }
+    check();
+    if (stored === null) return null;
+    const draft = await decryptRecord(key, name, stored) as Draft;
+    check();
+    if (computeTxid(draft.raw) !== draft.txid) throw new Error("Invalid pending payment.");
+    return draft;
   }
+
+  return {
+    read,
+    async save(draft: Draft) {
+      if (computeTxid(draft.raw) !== draft.txid) throw new Error("Invalid pending payment.");
+      const previous = await read();
+      if (previous || draft.fundedBy) {
+        const { inputs } = parseTransaction(draft.raw);
+        if (!previous?.funding || previous.txid !== draft.fundedBy || draft.action !== "deposit" || draft.funding ||
+            previous.account !== draft.account || previous.amount !== draft.amount || previous.fee !== draft.fee ||
+            inputs.length !== 1 || inputs[0].txid !== previous.txid || inputs[0].vout !== previous.fundingVout) {
+          throw new Error("Check the previous payment first.");
+        }
+      }
+      const record = await encryptRecord(key, name, draft);
+      const commit = () => {
+        check();
+        localStorage.setItem(name, record);
+        stored = record;
+      };
+      if (navigator.locks) await navigator.locks.request("seldon-pending", commit);
+      else commit();
+    },
+    check,
+    clear() {
+      check();
+      localStorage.removeItem(name);
+      stored = null;
+    },
+  };
 }
 
-/** Whether the pool was read here once for the words of this network: later openings download only what is new. */
-export function poolReadBefore(network: string): boolean {
-  return Number.isSafeInteger(read(network).read);
-}
-export function notePoolRead(network: string, height: number) {
-  const kept = read(network);
-  if (kept.read !== undefined || !Number.isSafeInteger(height)) return;
-  write(network, { ...kept, read: height });
-}
-
-/** Drops what is kept for the words of a network, or of every network. */
 export function forgetPrivacyWallet(network?: string) {
-  if (network) {
-    localStorage.removeItem(PREFIX + network);
-    return;
+  for (const prefix of [PREFIX, LEGACY_PREFIX]) {
+    if (network) localStorage.removeItem(prefix + network);
+    else for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+    }
   }
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(PREFIX)) keys.push(key);
-  }
-  keys.forEach(key => localStorage.removeItem(key));
 }

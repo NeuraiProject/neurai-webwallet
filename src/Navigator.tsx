@@ -4,6 +4,7 @@ import { LightModeToggle } from "./components/LightModeToggle";
 import { Wallet } from "@neuraiproject/neurai-jswallet";
 
 import { chatAvailability } from "./depin/network";
+import { supportsSeldon } from "./privacy-pool/walletNetwork";
 import { NavItem, type NavItemVariant } from "./NavItem";
 import { useNodeStatus } from "./hooks/useNodeStatus";
 import { usePersistentState } from "./hooks/usePersistentState";
@@ -177,7 +178,8 @@ export function Navigator({
               />
             );
           }
-          const unavailable = item.route === Routes.CHAT ? chatDisabledReason : undefined;
+          const unavailable = item.route === Routes.CHAT ? chatDisabledReason
+            : item.route === Routes.PRIVACY && !supportsSeldon(network) ? "Seldon is available on testnet only." : undefined;
           const disabled = (navLocked && (item.lockable ?? true)) || Boolean(unavailable);
           return (
             <NavItem

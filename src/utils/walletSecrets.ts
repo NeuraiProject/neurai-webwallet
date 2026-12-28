@@ -259,8 +259,7 @@ export async function setMnemonicWithPin(
  * stored seeds (network-specific + legacy) are removed.
  */
 export function clearStoredWalletSecrets(network?: string) {
-  // What the private wallet of these words keeps here (birth block, first reading of the pool) goes with them,
-  // and so does the record of their silent payments.
+  // Drop the encrypted payment records along with their wallet.
   forgetPrivacyWallet(network);
   forgetSilentRecord(network);
   if (network) {

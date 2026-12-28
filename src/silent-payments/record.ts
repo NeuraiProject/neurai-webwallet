@@ -9,6 +9,7 @@
  * the record of other words is never taken for this one: it does not decrypt.
  * It sits beside the words and goes with them (clearStoredWalletSecrets).
  */
+import { decryptRecord, deriveRecordKey, encryptRecord } from "../utils/encryptedRecord";
 import { normalizeChainedSends, type ChainedSend } from "./chainedSends";
 
 /** A payment to the wallet's code. `tweak` is secret: with the spend key it gives the private key of the output. */
@@ -31,46 +32,15 @@ export interface SilentRecord {
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 const PREFIX = "silent_payments:";
-const VERSION = 1;
-const IV_BYTES = 12;
 
 const defaultStorage = (): StorageLike => globalThis.localStorage;
-const utf8 = (text: string) => new TextEncoder().encode(text);
 
 export function emptySilentRecord(code: string, fromTip: boolean): SilentRecord {
   return { code, scan: null, fromTip, payments: [], chained: [] };
 }
 
-function subtleOrThrow(): SubtleCrypto {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("WebCrypto is required");
-  return subtle;
-}
-
-/** AES-GCM key of the record: HKDF-SHA256 of the scan private key. */
-export async function recordKey(scanPrivateKey: Uint8Array): Promise<CryptoKey> {
-  const subtle = subtleOrThrow();
-  const base = await subtle.importKey("raw", new Uint8Array(scanPrivateKey), "HKDF", false, ["deriveKey"]);
-  return subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: utf8("neurai-webwallet"), info: utf8("silent-payments/local-record/v1") },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+export function recordKey(scanPrivateKey: Uint8Array): Promise<CryptoKey> {
+  return deriveRecordKey(scanPrivateKey, "silent-payments/local-record/v1");
 }
 
 const isHash = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
@@ -125,14 +95,7 @@ export async function loadSilentRecord(
   const stored = storage.getItem(PREFIX + network);
   if (!stored) return null;
   try {
-    const envelope = JSON.parse(stored) as { v?: unknown; iv?: unknown; ct?: unknown };
-    if (envelope.v !== VERSION || typeof envelope.iv !== "string" || typeof envelope.ct !== "string") return null;
-    const plain = await subtleOrThrow().decrypt(
-      { name: "AES-GCM", iv: fromBase64(envelope.iv), additionalData: utf8(PREFIX + network) },
-      key,
-      fromBase64(envelope.ct),
-    );
-    return readRecord(JSON.parse(new TextDecoder().decode(plain)), code);
+    return readRecord(await decryptRecord(key, PREFIX + network, stored), code);
   } catch {
     return null;
   }
@@ -151,14 +114,9 @@ export async function saveSilentRecord(
   storage: StorageLike = defaultStorage(),
   wanted: () => boolean = () => true,
 ): Promise<void> {
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const cipher = await subtleOrThrow().encrypt(
-    { name: "AES-GCM", iv, additionalData: utf8(PREFIX + network) },
-    key,
-    utf8(JSON.stringify(record)),
-  );
+  const encrypted = await encryptRecord(key, PREFIX + network, record);
   if (!wanted()) throw new Error("The wallet was closed.");
-  storage.setItem(PREFIX + network, JSON.stringify({ v: VERSION, iv: toBase64(iv), ct: toBase64(new Uint8Array(cipher)) }));
+  storage.setItem(PREFIX + network, encrypted);
 }
 
 /** Drops the record of a network, or of every network. */

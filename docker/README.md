@@ -61,13 +61,6 @@ docker compose exec -T gateway node -e "fetch('http://127.0.0.1:9000/healthz').t
 
 Run `docker build --target test ./proxy` for isolated gateway tests with simulated services. Stop the local stack with `docker compose down`.
 
-## Optional C7 proving files
+## Privacy Pool
 
-The image excludes proving parameters. Follow the [Privacy Pool instructions](../README.md#privacy-pool) to verify and install them in `public/privacy-c7`. Add the following mount to the web service in a Compose override and include that file when starting the stack.
-
-```yaml
-services:
-  web:
-    volumes:
-      - ../public/privacy-c7:/srv/wallet/privacy-c7:ro
-```
+The image includes the [Seldon worker and WebAssembly module](../README.md#privacy-pool). Use HTTPS or localhost for Web Crypto. The gateway permits public pool reads through `getseldonstate` and `getseldonupdates`. The browser builds proofs and signs deposits locally. The upstream testnet service needs an unpruned, transaction-indexed Seldon node.

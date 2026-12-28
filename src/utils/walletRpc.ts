@@ -16,7 +16,7 @@ export async function preflightMainnet(config: RpcConfig) {
   await assertRpcGenesis(rpc, MAINNET_GENESIS_HASH);
 }
 
-// All publishers, including sweep, C7 and silent payments, use wallet.rpc.
+// All publishers, including sweep, Seldon and silent payments, use wallet.rpc.
 // Check the chain again before each broadcast and verify the node's receipt.
 export function guardWalletRpc(rpc: Rpc, network: string, active: () => boolean): Rpc {
   function requireActive() {

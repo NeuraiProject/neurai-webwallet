@@ -12,7 +12,10 @@
 - Added a sweep review with verified funding amounts, destinations and fees. Isolated balance and transaction reads by wallet.
 - Generated chat QR codes locally, restricted bot markup and browser resource loading, and removed signing debug output from production builds.
 
-- Updated `@neuraiproject/neurai-depin-msg` to 6.0.1 and `@neuraiproject/neurai-rpc` to 0.11.0. Yarn and npm use the same RPC version while jswallet, assets and privacy still declare 0.10.x compatibility.
+- Updated the Neurai libraries, including jswallet 0.20.0, privacy 0.6.1, RPC 0.12.2 and depin-msg 6.0.2. Recovery normalizes the mnemonic while preserving passphrase spacing and case for DePIN.
+- Replaced C7 with the testnet Seldon v1 wallet. The browser now handles account selection, SLA1 QR codes, reviewed deposits and payments, withdrawals, receipt history and payment proofs. The build includes the WASM engine. Old C7 notes and addresses are incompatible.
+- Added separate approval and encrypted recovery for self-funded deposits. The gateway supports public Seldon state and compact update pages.
+- Corrected asset burn estimates, tag descriptions and IPFS metadata on reissue.
 - Testnet chat now discovers classic and PQ pools, keeps existing pool pins, and supports ML-KEM reception key registration and RPC 7 messages. Strict PQ wallets need a PQ pool.
 - The classic chat key reveal uses the testnet burn address. Private replies recognize strict witness addresses.
 

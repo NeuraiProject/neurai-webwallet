@@ -935,7 +935,7 @@ Key ID ${reader.kemKeyId}` +
         <div className="neurai-stack" role="status">
           {keyState === 'checking' && 'Checking the ML-KEM reception key…'}
           {keyState === 'unavailable' && 'Cannot verify the reception key. Check that the RPC node has the public key index enabled.'}
-          {keyState === 'mismatch' && 'This address has a different reception key on chain. It cannot be replaced. Check your recovery words and passphrase.'}
+          {keyState === 'mismatch' && 'This address has a different reception key on chain. It cannot be replaced. Check your recovery words and the exact passphrase, including spaces and capitals. Older tools could derive a different key from capitalized words.'}
           {keyState === 'missing' && (registrationPending ? 'Waiting for the reception key to confirm…' : (
             <button type="button" className="neurai-btn--primary" disabled={registering} onClick={registerKey}>
               Register ML-KEM reception key

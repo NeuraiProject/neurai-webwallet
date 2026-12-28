@@ -54,10 +54,10 @@ const MODE_HINTS: Record<Mode, string> = {
 const MODE_FEES: Record<Mode, string> = {
   root: "1000 XNA",
   sub: "200 XNA",
-  depin: "100 XNA",
+  depin: "10 XNA",
   unique: "10 XNA per NFT",
-  qualifier: "100 XNA",
-  restricted: "1500 XNA",
+  qualifier: "2000 XNA (200 for a sub-qualifier)",
+  restricted: "3000 XNA",
   reissue: "200 XNA",
 };
 
@@ -97,8 +97,8 @@ const CONFIGURE_LABELS: Record<ConfigureMode, string> = {
 };
 
 const CONFIGURE_HINTS: Record<ConfigureMode, string> = {
-  tag: "Tag addresses with a qualifier (#NAME) you hold. Spends 1 unit of the qualifier per address.",
-  untag: "Remove a qualifier tag (#NAME) from addresses.",
+  tag: "Tag addresses with a qualifier (#NAME) you hold. The qualifier returns to your wallet.",
+  untag: "Remove a directly assigned qualifier. For an inherited tag, remove the sub-qualifier that granted it.",
   reissueRestricted:
     "Mint additional supply of a restricted asset ($NAME) you administer.",
   freeze:
@@ -108,7 +108,7 @@ const CONFIGURE_HINTS: Record<ConfigureMode, string> = {
 };
 
 const CONFIGURE_FEES: Record<ConfigureMode, string> = {
-  tag: "Network fee only",
+  tag: "0.2 XNA per address",
   untag: "Network fee only",
   reissueRestricted: "200 XNA",
   freeze: "Network fee only",
@@ -356,20 +356,13 @@ export function Asset({ wallet }: { wallet: Wallet }) {
         }
 
         case "reissue": {
-          // ReissueBuilder reads `units` from on-chain assetData (we don't
-          // pass it). The IPFS field is `newIpfs` — the wallet's `.d.ts`
-          // lists `ipfsHash` but the underlying builder ignores that name,
-          // so we cast through `unknown` to bypass the stale type.
-          const reissueParams = {
+          result = await wallet.reissue({
             assetName: trimmedAssetName,
             quantity: amountFromInput(quantity, true),
             reissuable: reissuableFlag,
-            newIpfs: ipfs || undefined,
+            ipfsHash: ipfs || undefined,
             ...opts,
-          };
-          result = (await wallet.reissue(
-            reissueParams as unknown as Parameters<typeof wallet.reissue>[0]
-          )) as AssetOpResult;
+          }) as AssetOpResult;
           break;
         }
       }

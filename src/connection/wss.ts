@@ -119,7 +119,15 @@ export class WalletSocket {
     const alias = depin.get(method);
     if (alias) return this.request("depin." + alias, {args: params});
     if (!this.methods.has(method)) throw new Error("RPC method unavailable on this WSS service: " + method);
-    return this.request("rpc.call", {method, params});
+    const result = await this.request("rpc.call", {method, params});
+    // A newer node behind an older relay can advertise a range RPC the
+    // relay cannot forward. Let the SDK replay full blocks in that case.
+    if (method === "getseldonstate" && !this.methods.has("getseldonupdates") &&
+        result && typeof result === "object" && "updates_max_blocks" in result) {
+      const { updates_max_blocks, ...state } = result;
+      return state;
+    }
+    return result;
   };
 
   // Large wallets can exceed server quotas. In that case the caller still

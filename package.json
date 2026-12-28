@@ -22,8 +22,7 @@
     "start:all": "WALLET_BUILD=all npm start",
     "prestart": "node update-build-date.js",
     "dev": "parcel public/index.html --https",
-    "postinstall": "node generateCommitHash.js",
-    "privacy:install:c7": "node scripts/install-privacy-c7.mjs"
+    "postinstall": "node generateCommitHash.js"
   },
   "keywords": [
     "Neurai",
@@ -36,9 +35,7 @@
     "@neuraiproject/neurai-depin-msg": "@neuraiproject/neurai-depin-msg/dist/neurai-depin-msg.mjs"
   },
   "//resolutions": "Security floors for Yarn; npm equivalents are in overrides. Keep major-specific dependencies on their compatible release lines.",
-  "//rpc": "DePIN protocol 7 requires neurai-rpc 0.11. jswallet 0.19 and the assets and privacy peers still specify 0.10. Keep both package managers on the same transport.",
   "resolutions": {
-    "@neuraiproject/neurai-rpc": "^0.11.0",
     "valibot": "^1.4.2",
     "postcss": "^8.5.23",
     "nanoid": "^3.3.18",
@@ -55,28 +52,28 @@
     "**/filelist/**/brace-expansion": "^2.1.7"
   },
   "dependencies": {
-    "@neuraiproject/neurai-assets": "^1.8.5",
-    "@neuraiproject/neurai-create-transaction": "^0.10.1",
-    "@neuraiproject/neurai-depin-msg": "^6.0.1",
+    "@neuraiproject/neurai-assets": "^1.8.6",
+    "@neuraiproject/neurai-create-transaction": "^0.10.3",
+    "@neuraiproject/neurai-depin-msg": "^6.0.2",
     "@neuraiproject/neurai-history-list": "^1.2.9",
-    "@neuraiproject/neurai-jswallet": "^0.19.0",
+    "@neuraiproject/neurai-jswallet": "^0.20.0",
     "@neuraiproject/neurai-message": "^0.11.0",
-    "@neuraiproject/neurai-privacy": "^0.5.0",
-    "@neuraiproject/neurai-rpc": "^0.11.0",
-    "@neuraiproject/neurai-sign-transaction": "^3.6.1",
-    "@neuraiproject/neurai-silent-payments": "^0.1.1",
+    "@neuraiproject/neurai-privacy": "^0.6.1",
+    "@neuraiproject/neurai-rpc": "^0.12.2",
+    "@neuraiproject/neurai-sign-transaction": "^3.6.3",
+    "@neuraiproject/neurai-silent-payments": "^0.1.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@yudiel/react-qr-scanner": "^2.5.1",
     "bip39": "^3.1.0",
+    "bs58check": "^4.0.0",
     "dompurify": "^3.5.1",
     "marked": "^18.0.2",
     "parcel": "^2.16.3",
     "qrcode-generator": "^2.0.4",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "react-icons": "^5.6.0",
-    "snarkjs": "0.7.6"
+    "react-icons": "^5.6.0"
   },
   "devDependencies": {
     "@parcel/packager-raw-url": "^2.16.4",
@@ -101,7 +98,6 @@
     "vm-browserify": "^1.1.2"
   },
   "overrides": {
-    "@neuraiproject/neurai-rpc": "$@neuraiproject/neurai-rpc",
     "valibot": "^1.4.2",
     "postcss": "$postcss",
     "nanoid": "^3.3.18",
@@ -122,9 +118,5 @@
   },
   "@parcel/resolver-default": {
     "packageExports": true
-  },
-  "@parcel/bundler-default": {
-    "disableSharedBundles": true
-  },
-  "//privacy-workers": "Keep cryptographic workers self-contained. Shared worker chunks omitted a SHA-256 module in the optimized multi-worker build; the browser integration test covers this regression."
+  }
 }

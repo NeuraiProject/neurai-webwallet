@@ -138,25 +138,10 @@ flash_esp32/
 # Ignore future changes to these files
 future-changes
 
-# Retired proving artifacts: never serve or bundle these old local files.
-/public/privacy-c3/
+# Retired testnet proving artifacts.
+/public/privacy-*/
 
-# Ephemeral, independently pinned regtest browser deployments.
 /test/browser/generated/
-
-# Public C4 TEST proving artifacts (installed and hash-checked locally).
-/public/privacy-c4/
-
-# Public C5 TEST proving artifacts (installed and hash-checked locally).
-/public/privacy-c5/
-
-/public/privacy-c6/
-
-# Public C7 TEST proving artifacts (the C6 files, checked against the C7 pins).
-/public/privacy-c7/
-
-# Public per-asset C6 TEST parameters, verified by the installer.
-/public/privacy-c6-assets/
 
 # Local Compose credentials and TLS material
 /docker/secrets/

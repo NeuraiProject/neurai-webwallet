@@ -182,7 +182,7 @@ describe("the account of a wallet", () => {
     const again = indexNode(pages, INFO, coinNode());
     const next = new SilentPaymentAccount(ecdsaWallet(again), { storage });
     await next.refresh();
-    expect(again.mock.calls.filter(([m]) => m === "getsilentpaymenttweaksrange").map(([, p]) => p[0])).toEqual([13]);
+    expect(again.mock.calls.filter(([m]) => m === "getsilentpaymenttweaksrange").map(([, p]) => p?.[0])).toEqual([13]);
     expect(again.mock.calls.some(([m]) => m === "getsilentpaymentindexinfo")).toBe(false);
     expect(next.getState().payments).toHaveLength(1);
   });

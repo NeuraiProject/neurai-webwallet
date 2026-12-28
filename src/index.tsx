@@ -31,7 +31,7 @@ import { Balance } from "./Balance";
 import { SendPanel } from "./Send";
 import { Sweep } from "./Sweep";
 import { PrivacyPanel } from "./PrivacyPool";
-import { forgetPrivacyWallet, notePrivacyBirth, PRIVACY_BIRTH_WINDOW_MS } from "./privacy-pool/privacyLocal";
+import { forgetPrivacyWallet } from "./privacy-pool/privacyLocal";
 import { silentPaymentAddresses } from "./silent-payments/history";
 import { SilentPaymentCodeCard } from "./silent-payments/SilentPaymentCode";
 import { useSilentPaymentAccount } from "./silent-payments/useSilentPaymentAccount";
@@ -84,8 +84,7 @@ function App() {
   const [isSplashMinElapsed, setIsSplashMinElapsed] = React.useState(false);
 
   const sessionRef = React.useRef<AbortController | null>(null);
-  // Words made here, from the Login submission to their first wallet instance: the private wallet takes its birth
-  // block from the node then, so it never searches older pool history for their notes.
+  // Only skip silent payment history for words created here in the last five minutes.
   const pendingCreatedAtRef = React.useRef<number | null>(null);
   const newWordsRef = React.useRef<{ network: ChainType; at: number } | null>(null);
 
@@ -196,11 +195,10 @@ function App() {
         ready(next) {
           const made = newWordsRef.current;
           newWordsRef.current = null;
-          const madeNow = !!made && made.network === network && Date.now() - made.at < PRIVACY_BIRTH_WINDOW_MS;
+          const madeNow = !!made && made.network === network && Date.now() - made.at < 5 * 60_000;
           setSilentFromTip(madeNow);
           setConnection(next);
           setRpcError(null);
-          if (madeNow) void notePrivacyBirth(network, next.wallet.rpc, undefined, session.signal);
         },
         changed: () => setRevision(value => value + 1),
         failed,
@@ -418,7 +416,7 @@ function App() {
             receiveAddress={receiveAddress}
             silent={silentAccount}
           />
-          <PrivacyPanel active={currentRoute === Routes.PRIVACY} wallet={wallet} mnemonic={mnemonic} passphrase={passphrase} />
+          <PrivacyPanel active={currentRoute === Routes.PRIVACY} wallet={wallet} />
           {currentRoute === Routes.RECEIVE && (
             <div className="flex flex-col gap-4">
               <ReceiveAddress receiveAddress={receiveAddress} wallet={wallet} />

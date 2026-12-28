@@ -1,4 +1,4 @@
-const Wallet: typeof import('@neuraiproject/neurai-jswallet').Wallet = require('@neuraiproject/neurai-jswallet');
+import Wallet from '@neuraiproject/neurai-jswallet';
 import { createCoinControlledTransaction, loadCoinUtxos, selectedTotal, utxoId, type CoinUtxo } from '@/coinControlWallet';
 import { parseTransaction } from '@neuraiproject/neurai-create-transaction';
 import { decimalToSatoshis } from '@/exactAmounts';
@@ -7,6 +7,10 @@ const recipient = 'tJEy5RHfmXnGhoj4PhkdDC9YDsdQ6JtmXy';
 function coin(id: string, raw: string): CoinUtxo {
   return { txid: id.repeat(64), outputIndex: 0, address, assetName: 'XNA',
     script: '76a9144ab18a6ba19a04c871eb96e9171c2669260e87fd88ac', satoshis: raw, value: 0, height: 100 };
+}
+function spend(coin: CoinUtxo) {
+  return { address, assetName: "XNA", txid: "e".repeat(64), index: 0, timestamp: 100,
+    satoshis: "-100000000", prevtxid: coin.txid, prevout: coin.outputIndex };
 }
 async function setup(coins = [coin('a','100000000'), coin('b','200000000'), coin('c','10000000000000000')]) {
   const wallet = await Wallet.createInstance({ mnemonic: 'salad hammer want used web finger comic gold trigger accident oblige pluck', network: 'xna-test', offlineMode: true });
@@ -49,14 +53,14 @@ test('sendMax drains only the selected amount minus the fee', async () => {
 
 test('a UTXO spent since selection is rejected before building', async () => {
   const {wallet,coins} = await setup();
-  wallet.getMempool = jest.fn(async () => [{prevtxid:coins[0].txid,prevout:0}]) as typeof wallet.getMempool;
+  wallet.getMempool = jest.fn(async () => [spend(coins[0])]);
   await expect(createCoinControlledTransaction(wallet, {toAddress:recipient,amount:'0.5'}, [coins[0]])).rejects.toThrow('no longer available');
 });
 
 test('available list deduplicates outpoints and excludes spent and foreign outputs', async () => {
   const {wallet,coins} = await setup();
   wallet.getUTXOsInMempool = jest.fn(async () => [coins[1],{...coin('d','1'),address:'foreign'}]);
-  wallet.getMempool = jest.fn(async () => [{prevtxid:coins[0].txid,prevout:0}]) as typeof wallet.getMempool;
+  wallet.getMempool = jest.fn(async () => [spend(coins[0])]);
   expect((await loadCoinUtxos(wallet)).map(utxoId)).toEqual(coins.slice(1).map(utxoId));
 });
 

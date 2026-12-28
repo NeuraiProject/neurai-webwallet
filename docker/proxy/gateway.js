@@ -4,8 +4,8 @@ import { WebSocket, WebSocketServer } from "ws";
 
 const RPC = new Set([
   "getblockchaininfo", "getblockcount", "getblockhash", "getblockheader", "getbestblockhash",
-  "getblock", "getspentinfo", "getrawmempool", "decoderawtransaction", "getprivacypoolinfo",
-  "getprivacypoolupdates", "getprivacypoolchunks", "getprivacypoolchunk", "getsilentpaymentindexinfo",
+  "getblock", "getspentinfo", "getrawmempool", "decoderawtransaction", "getseldonstate",
+  "getseldonupdates", "getsilentpaymentindexinfo",
   "getsilentpaymenttweaks", "getsilentpaymenttweaksrange", "getchannelmessages", "getaddressbalance",
   "getaddressdeltas", "getaddressutxos", "getaddressmempool", "getrawtransaction", "gettxout",
   "estimatesmartfee", "getassetdata", "listassets", "listassetbalancesbyaddress", "listaddressesbyasset",

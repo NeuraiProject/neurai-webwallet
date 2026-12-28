@@ -120,6 +120,18 @@ test('replies can arrive out of order among events, amounts remain exact and upd
   expect(client.needsMempoolRefresh).toBe(true);
 });
 
+test.each([true, false])('uses compact Seldon reads only when advertised by the relay (%s)', async supported => {
+  const methods = [...hello.wallet_rpc.methods, 'getseldonstate', 'getblock'];
+  if (supported) methods.push('getseldonupdates');
+  handshake = {...hello, wallet_rpc: {...hello.wallet_rpc, methods}};
+  await client.connect('client-test');
+  const reply = client.rpc('getseldonstate', ['profile']);
+  const {id} = sockets[0].frames.at(-1)!;
+  const result = {height: 99, updates_max_blocks: 4096};
+  sockets[0].emit({id, result});
+  await expect(reply).resolves.toEqual(supported ? result : {height: 99});
+});
+
 test('maps DePIN calls and preserves signed discovery error data and node codes', async () => {
   await client.connect('client-test');
   const reply = client.rpc('depingetmsginfo', [{version: 6}]);

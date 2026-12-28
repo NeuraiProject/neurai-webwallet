@@ -25,7 +25,7 @@ type Callbacks = {
   failed: (error: unknown) => void;
 };
 
-// jswallet 0.19 creates its HTTP transport inside init. Derive locally first,
+// jswallet creates its HTTP transport inside init. Derive locally first,
 // then perform its 20-position gap check over WSS, including change addresses.
 // Only expand when the last batch has history. Never truncate an active gap.
 export async function deriveWallet(options: Options, rpc: Wallet["rpc"], active: () => boolean) {

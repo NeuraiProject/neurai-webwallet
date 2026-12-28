@@ -183,7 +183,8 @@ export function Login({
       }
       value = createdMnemonic.trim();
     } else {
-      value = recoverMnemonic.trim();
+      // Match the node, DePIN receive/v1 and Seldon. Preserve the passphrase verbatim.
+      value = recoverMnemonic.normalize("NFKD").toLowerCase().trim().replace(/\s+/g, " ");
     }
 
     if (!NeuraiKey.isMnemonicValid(value)) {
@@ -327,7 +328,7 @@ export function Login({
             <FeatureItem
               icon={<IconPrivacyPool />}
               title="Privacy Pool (testnet)"
-              body="Deposit XNA into the experimental shielded pool, assign private notes, and withdraw to a transparent address. Zero-knowledge proofs are built on your device."
+              body="Receive and send private XNA with Seldon, deposit from a witness wallet and verify payments. Your device builds the proofs."
             />
           </ul>
 

@@ -14,6 +14,7 @@ The application version is defined in [package.json](package.json). The header d
 - Handle XNA amounts using exact decimal strings and integer satoshis, including amounts beyond JavaScript's safe integer range.
 - Choose WSS or a custom RPC server and inspect its reported chain, block height, headers, difficulty, verification progress and best block hash in Settings.
 - View recovery words in a PIN-protected dialog. Closing it requires a new PIN verification on the next opening.
+- [Privacy Pool](#privacy-pool) for XNA on testnet with Seldon v1.
 - DePIN chat on testnet with classic and post-quantum pools. See [DePIN chat](#depin-chat).
 - Silent payments (NIP-047) on testnet: receive with a reusable `tnsp1…` payment code on ECDSA witness wallets, and pay a code from any testnet wallet. See [Silent payments](#silent-payments).
 
@@ -95,7 +96,7 @@ Changing `version` in `package.json` on `master` publishes a GitHub release (`.g
 3. Builds the three targets and zips each one: `neurai-webwallet-<version>-all.zip`, `-mainnet.zip` and `-testnet.zip`, plus `SHA256SUMS.txt`.
 4. Creates the tag `<version>` (no `v`, like the existing tags) on the built commit, and a release with those files. A version with a suffix, such as `1.4.0-beta1`, is a pre-release.
 
-The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unreleased` when there is none. The run can also be started from **Actions → Release → Run workflow** on `master`. The zips do not include the Privacy Pool proving files, which are installed separately as described in [Privacy Pool](#privacy-pool).
+The release notes are the `## <version>` section of `CHANGELOG.md`, or `## Unreleased` when there is none. The run can also be started from **Actions → Release → Run workflow** on `master`. The [Privacy Pool](#privacy-pool) worker and WebAssembly module ship in the static build.
 
 ## Docker Compose
 
@@ -135,17 +136,25 @@ Legacy and ECDSA witness wallets keep their dedicated Legacy chat address at `m/
 - **Classic pools (RPC 6)** accept the Legacy chat address. A spend reveals its public key. The optional burn action uses the testnet burn address.
 - **PQ pools (RPC 7)** accept both chat addresses and use ML-KEM-768 for message encryption. Select a compatible endpoint under **Settings → Wallet connection**. Fund the chat address with one confirmed plain XNA coin, then choose **Register ML-KEM reception key**. Review the fee before publishing. The transaction publicly links the address to DePIN and returns the change to that address. The first confirmed key is permanent. The same words and passphrase recover it.
 
+When recovering a wallet, capitalization and extra whitespace in the recovery words do not change the chat identity or ML-KEM key. Preserve the exact case and spacing of your passphrase. If an older tool registered a different reception key, compare its key ID before using the address.
+
 The wallet verifies the pool descriptor and pins the pool identity on first contact. A subsequent change of identity or mode blocks messaging. The RPC server must support the pool's protocol, including `depingetkemkeys` for RPC 7. The node needs the public key, address and transaction indexes for registration.
 
 ## Privacy Pool
 
-Privacy runs real operations on the experimental **C7 XNA testnet** pool, `C7TEST1106A#POOL` of the testnet restarted on 2026-11-05: deposit, private assignment, withdrawal and joining two notes. **Open private wallet** derives the private wallet from the open wallet's recovery words, with an optional ZK passphrase, so it needs no extra backup. It receives payments at `tnzk1…` version 3 addresses: any number of them, each unlinkable to the others, and recovery costs one curve multiplication per published note, whatever the number of addresses. Proving and funding signatures are local; a separate review precedes broadcast. An elapsed timer and phase indicator stay visible during work.
+**Seldon v1 is experimental and testnet-only.** Use test funds. Open **Privacy → Open private wallet** with the same recovery words, passphrase and account number as in NeuraiWallet. Start with account 0. Accounts 0–63 are supported. Seldon cannot import C7 notes or receive at old `tnzk1…` addresses.
 
-The pool logic comes from the [`@neuraiproject/neurai-privacy`](https://www.npmjs.com/package/@neuraiproject/neurai-privacy) package (0.4.0 or later, which runs C7 only). The webwallet provides the interface and signs the transparent funding inputs. Pool operations accept Testnet Legacy, PQ and ECDSA wallets and need an RPC node running with `-txindex` and `-spentindex`. The encrypted operation history is kept in the browser's IndexedDB; a backup can be downloaded to move pending operations to another device.
+- **Operations** shows the net amount, fee and total before you approve a transaction. The five pool fees are 0.1, 0.2, 0.4, 0.8 and 1.6 XNA.
+  - **Deposit** uses one confirmed XNA output equal to the total from an ECDSA witness or strict PQ wallet. If needed, approve a transparent self-payment and its separate network fee first. After confirmation the wallet prepares a deposit using that exact output. Review and approve it separately. The deposit completes when the private receipt is verified.
+  - **Private payment** sends to an SLA1 address. The wallet can select an exact note, split a larger note or join two notes. Legacy wallets can also receive, pay privately and withdraw.
+  - **Withdrawal** requires a single note equal to the total. The amount and testnet destination become public. Supported outputs are ECDSA witness, PQ, AuthScript and P2SH.
+- **Address** shows the account’s private receiving address. Copy all 2,596 characters starting with `xsel534c4131` or display its QR code.
+- **Activity** lists confirmed receipts and spends for the selected account. **Check spend** opens the corresponding transaction in **Disclosures**.
+- **Disclosures** creates a payment proof for the first private output of a confirmed transfer. Verify a proof with the independently expected address and net amount. Enter the wallet PIN to export a read key. View keys reveal incoming payments and change. Audit keys also reveal spending. Copies of either key can expose past and future activity.
 
-The instance is pinned in `src/privacy-pool/c7-testnet.json` and checked against its verifiable birth: its domain must derive from the genesis, the pool's UNIQUE emission and its name. C7 reuses the C6 circuits and proving parameters. Install them with `npm run privacy:install:c7 -- <C6 artifact directory> [destination]`, which checks every file against the C7 pins and copies it to `public/privacy-c7` for development (`dist/privacy-c7` after a static build). The earlier C4, C5 and C6 pools are gone with the testnet reset, and the wallet no longer offers them.
+Opening the pool starts a local worker. Leaving the page or locking the account closes it. An approved transaction is encrypted in browser storage before submission. After an interruption, reopen the same wallet and account to check its status. The wallet never resubmits automatically. Use one device and one tab at a time. Removing the saved wallet also removes this pending record.
 
-TEST keys must not secure valuable funds. snarkjs 0.7.6 is GPL-3.0; it is loaded by the pool's proving worker. Its license is included in `public/snarkjs-GPL-3.0.txt`. Review redistribution obligations for the combined application before publishing it.
+The build includes the worker and `seldon.wasm` from [neurai-privacy](https://www.npmjs.com/package/@neuraiproject/neurai-privacy). Serve the complete build over HTTPS or localhost. The SDK checks the module, verifier profile, testnet genesis and activation at height 10. Use a trusted validating node with `-txindex=1` and `-prune=0`. Sync reads `getseldonstate` and `getseldonupdates` in pages of up to 4,096 blocks, with full block reads on older nodes or relays. Proofs, private addresses and read keys stay in the browser during sync.
 
 ## Silent payments
 
@@ -171,13 +180,13 @@ npm run test:watch
 npm run test:coverage
 ```
 
-The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, silent payments, recovery PIN verification, Settings, pending transactions, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
+The Jest suites in [test/__tests__](test/__tests__) cover exact amounts, network derivation, UTXO selection and Coin Control, silent payments, recovery PIN verification, Settings, pending transactions, Seldon deposits, payments, proofs and withdrawals with the packaged WASM and a simulated chain, DePIN logic and other wallet utilities. The coverage command currently collects from `src/utils`; it is not a whole-application coverage report.
 
 ### Optional live services and regtest integration
 
 The opt-in integration tests use fresh addresses and read-only requests. Set test tokens in the environment of the test process. Avoid committing them or including them in shell history.
 
-- `npm run test:testnet` uses `TEST_WSS_TESTNET_TOKEN`. It checks wallet discovery, subscriptions, the genesis, asset marker, pinned C7 birth block, pool updates, silent payment index and signed DePIN responses.
+- `npm run test:testnet` uses `TEST_WSS_TESTNET_TOKEN`. It checks wallet discovery, subscriptions, the genesis, asset marker, Seldon activation, verifier profile and compact updates, silent payment index and signed DePIN responses.
 - `npm run test:mainnet` uses `TEST_WSS_MAINNET_TOKEN`. It checks wallet discovery, subscriptions, the genesis, balances, mempool, UTXOs, history and address validation.
 
 The offline suite simulates transaction funding, broadcast receipts and lost replies. No live test broadcasts funds.
